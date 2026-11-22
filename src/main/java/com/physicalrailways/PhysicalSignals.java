@@ -508,6 +508,11 @@ public final class PhysicalSignals {
     if (s == null || body == null) return 0;
     var owner = s.owners.get(body.getUniqueId());
     if (owner == null) return 0;
+    // The native query needs the exact published identity to exclude this consist, including
+    // our ledger hook. Wait for publication/recovery rather than ignoring every physical proxy.
+    var train =
+        NativeTrainBridge.registered(level, TrainConsists.get(level).group(body.getUniqueId()));
+    if (train == null) return 0;
     var boundaries = ahead(plan, plan.leg, offset);
     var all = Create.RAILWAYS.sided(level).signalEdgeGroups;
     for (int i = 0; i < boundaries.size(); i++) {
@@ -548,11 +553,9 @@ public final class PhysicalSignals {
               requested,
               level.getGameTime(),
               id -> {
-                var g = all.get(id);
-                // Physical occupants are authoritative in our ledger, including self exclusion.
-                return g == null
-                    || g.trains.stream().anyMatch(t -> !(t instanceof PhysicalTrainProxy))
-                    || g.reserved != null;
+                // Keep private-ledger claims above, but let Create and optional train mods
+                // answer through their public query (including intersecting sections).
+                return SignalQueries.blocked(all.get(id), train);
               })) denied = "section_occupied_or_reserved";
       if (denied != null) {
         var stop = new Stop(first.signal.id, denied);

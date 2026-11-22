@@ -100,9 +100,7 @@ public final class SignalServerTests {
               owner,
               Map.of(first.id, boundary),
               0,
-              id ->
-                  manager.signalEdgeGroups.get(id).trains.stream()
-                      .anyMatch(t -> !(t instanceof PhysicalTrainProxy))),
+              id -> manager.signalEdgeGroups.get(id).isOccupiedUnless(physical)),
           "physical claim is rejected by a native occupant");
       checks++;
       first.trains.remove(nativeTrain);

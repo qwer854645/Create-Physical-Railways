@@ -673,6 +673,12 @@ sourceSets {
         runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath
     }
 }
+tasks.register('checkSignalQueries', JavaExec) {
+    dependsOn classes, persistenceCheckClasses
+    classpath = sourceSets.persistenceCheck.runtimeClasspath + configurations.compileClasspath
+    mainClass = 'com.physicalrailways.SignalQueryCheck'
+}
+tasks.named('check') { dependsOn 'checkSignalQueries' }
 tasks.register('checkCouplerPersistence', JavaExec) {
     dependsOn classes, persistenceCheckClasses
     classpath = sourceSets.persistenceCheck.runtimeClasspath
