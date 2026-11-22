@@ -32,6 +32,7 @@ public final class PhysicalSignals {
     final Map<Axle, Previous> previous = new HashMap<>();
     final Set<PhysicalTrainProxy> published = new HashSet<>();
     final Map<UUID, UUID> identities = new HashMap<>();
+    final Map<UUID, SignalQueries.Request> queries = new HashMap<>();
   }
 
   private static final Map<ServerLevel, State> STATES = new WeakHashMap<>();
@@ -51,7 +52,9 @@ public final class PhysicalSignals {
       UUID group, com.simibubi.create.content.trains.entity.Train except) {
     for (var state : STATES.values()) {
       UUID owner =
-          except instanceof PhysicalTrainProxy proxy
+          except instanceof SignalQueries.Request request && request.ledger == state.ledger
+              ? request.physicalOwner
+              : except instanceof PhysicalTrainProxy proxy
                   && Create.RAILWAYS.trains.get(proxy.id) == proxy
               ? state.identities.get(proxy.id)
               : null;
@@ -260,6 +263,7 @@ public final class PhysicalSignals {
     var signalGroups = new HashMap<UUID, Set<UUID>>();
     occupied.forEach((owner, coverage) -> signalGroups.put(owner, coverage.signals));
     s.ledger.refresh(signalGroups, running, level.getGameTime());
+    s.queries.keySet().retainAll(s.owners.values());
   }
 
   private static void mark(TrackNetwork.Path path, double low, double high, Coverage groups) {
@@ -508,16 +512,23 @@ public final class PhysicalSignals {
     if (s == null || body == null) return 0;
     var owner = s.owners.get(body.getUniqueId());
     if (owner == null) return 0;
-    // The native query needs the exact published identity to exclude this consist, including
-    // our ledger hook. Wait for publication/recovery rather than ignoring every physical proxy.
-    var train =
-        NativeTrainBridge.registered(level, TrainConsists.get(level).group(body.getUniqueId()));
-    if (train == null) return 0;
     var boundaries = ahead(plan, plan.leg, offset);
     var all = Create.RAILWAYS.sided(level).signalEdgeGroups;
+    com.simibubi.create.content.trains.entity.Train query = null;
     for (int i = 0; i < boundaries.size(); i++) {
       var first = boundaries.get(i);
       if (first.distance > horizon) break;
+      // Resolve only when there is a signal to query. Native publication is optional:
+      // unsupported projection shapes must still drive and observe third-party occupancy.
+      if (query == null) {
+        var published =
+            NativeTrainBridge.registered(level, TrainConsists.get(level).group(body.getUniqueId()));
+        if (published != null) {
+          s.identities.put(published.id, owner);
+          query = published;
+        } else query = s.queries.computeIfAbsent(owner, key -> new SignalQueries.Request(s.ledger, key));
+      }
+      var train = query;
       var requested = new LinkedHashMap<UUID, UUID>();
       String denied = null;
       boolean exitFound = !first.chain;

@@ -88,6 +88,23 @@ public final class SignalServerTests {
       helper.assertTrue(
           !first.isOccupiedUnless(physical), "physical train excludes its own native identity");
       checks++;
+      var requestConstructor =
+          Class.forName("com.physicalrailways.SignalQueries$Request")
+              .getDeclaredConstructor(SignalOccupancy.class, UUID.class);
+      requestConstructor.setAccessible(true);
+      var request = (Train) requestConstructor.newInstance(ledger, owner);
+      // The unsupported-projection path has no published native occupant of its own.
+      first.trains.remove(physical);
+      helper.assertTrue(!first.isOccupiedUnless(request), "query-only identity excludes its ledger owner");
+      checks++;
+      first.trains.add(nativeTrain);
+      helper.assertTrue(first.isOccupiedUnless(request), "query-only identity still sees native occupants");
+      checks++;
+      first.trains.remove(nativeTrain);
+      var foreignRequest = (Train) requestConstructor.newInstance(new SignalOccupancy(), owner);
+      helper.assertTrue(first.isOccupiedUnless(foreignRequest), "same owner in a different ledger cannot exclude occupation");
+      checks++;
+      first.trains.add(physical);
       helper.assertTrue(
           first.trains.contains(physical), "section stores the exact registered physical proxy");
       checks++;
