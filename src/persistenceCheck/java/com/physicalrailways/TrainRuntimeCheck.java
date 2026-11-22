@@ -173,6 +173,7 @@ public final class TrainRuntimeCheck {
         "DriverControls.refresh",
         "NativeTrainBridge.acceptCommands",
         "PhysicalSignals.tick",
+        "PhysicalSignals.publish",
         "DriverControls.consoles",
         "AutomaticTrains.tick",
         "StationPresence.tick",

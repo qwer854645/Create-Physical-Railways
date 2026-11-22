@@ -133,6 +133,24 @@ public final class SignalServerTests {
           !first.isOccupiedUnless(nativeTrain) && next.isOccupiedUnless(nativeTrain),
           "tail release clears only the old section");
       checks++;
+      helper.assertTrue(
+          !first.isOccupiedUnless(request),
+          "fallback query sees the released section after projection refresh");
+      checks++;
+      // Model the projection cleanup performed before driving when membership no longer
+      // matches the published consist. The current ledger still owns the physical footprint.
+      next.trains.add(nativeTrain);
+      clear(signals);
+      helper.assertTrue(
+          !next.trains.contains(physical) && next.isOccupiedUnless(request),
+          "obsolete proxy cleanup preserves another train's blocking occupancy");
+      checks++;
+      next.trains.remove(nativeTrain);
+      helper.assertTrue(
+          !next.isOccupiedUnless(request),
+          "fallback excludes its ledger footprint once obsolete projection is cleared");
+      checks++;
+      project(signals, Set.of(next.id), Set.of());
       first.intersectingResolved.add(first);
       first.intersectingResolved.add(crossing);
       crossing.trains.add(nativeTrain);
