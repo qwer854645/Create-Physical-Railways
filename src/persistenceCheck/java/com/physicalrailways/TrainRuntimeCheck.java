@@ -153,6 +153,12 @@ public final class TrainRuntimeCheck {
 
   public static void main(String[] args) throws Exception {
     faultBoundaries();
+    check(!calls("NativeSignalState", "updateLocal").contains("NativeTrainNetwork$Update.<init>"),
+        "local signal projection does not create network updates");
+    check(!calls("NativeSignalState", "updateLocal").contains("NativeSignalState.flush"),
+        "pre-drive projection cannot flush intermediate signal state");
+    check(calls("NativeSignalState", "update").contains("NativeSignalState.flush"),
+        "legacy fixture update still flushes after local projection");
     order(
         "beforeTick",
         "SchedulePriority.tick",
@@ -173,7 +179,7 @@ public final class TrainRuntimeCheck {
         "DriverControls.refresh",
         "NativeTrainBridge.acceptCommands",
         "PhysicalSignals.tick",
-        "PhysicalSignals.publish",
+        "PhysicalSignals.prepareQueries",
         "DriverControls.consoles",
         "AutomaticTrains.tick",
         "StationPresence.tick",

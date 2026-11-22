@@ -10,6 +10,17 @@ public final class SignalOccupancy {
   private final Map<UUID, Set<UUID>> occupants = new HashMap<>();
   private final Map<UUID, Claim> claims = new HashMap<>();
   private final Map<UUID, Set<UUID>> byOwner = new HashMap<>();
+  private final Map<UUID, Set<UUID>> claimsByOwner = new HashMap<>();
+  private final Map<UUID, Set<UUID>> claimSnapshots = new HashMap<>();
+
+  private void removeClaim(UUID group, Claim claim) {
+    var owned = claimsByOwner.get(claim.owner);
+    if (owned != null) {
+      owned.remove(group);
+      if (owned.isEmpty()) claimsByOwner.remove(claim.owner);
+    }
+    claimSnapshots.remove(claim.owner);
+  }
 
   public void refresh(Map<UUID, Set<UUID>> groupsByOwner, Set<UUID> running, long tick) {
     occupants.clear();
@@ -19,13 +30,16 @@ public final class SignalOccupancy {
         (owner, groups) ->
             groups.forEach(
                 group -> occupants.computeIfAbsent(group, k -> new HashSet<>()).add(owner)));
-    claims
-        .entrySet()
-        .removeIf(
-            e ->
-                e.getValue().expires < tick
-                    || !running.contains(e.getValue().owner)
-                    || occupants.getOrDefault(e.getKey(), Set.of()).contains(e.getValue().owner));
+    var iterator = claims.entrySet().iterator();
+    while (iterator.hasNext()) {
+      var entry = iterator.next();
+      var claim = entry.getValue();
+      if (claim.expires < tick || !running.contains(claim.owner)
+          || occupants.getOrDefault(entry.getKey(), Set.of()).contains(claim.owner)) {
+        removeClaim(entry.getKey(), claim);
+        iterator.remove();
+      }
+    }
   }
 
   public Set<UUID> occupiedBy(UUID owner) {
@@ -33,12 +47,9 @@ public final class SignalOccupancy {
   }
 
   public Set<UUID> claimedBy(UUID owner) {
-    var result = new HashSet<UUID>();
-    claims.forEach(
-        (group, claim) -> {
-          if (claim.owner.equals(owner)) result.add(group);
-        });
-    return Set.copyOf(result);
+    if (!claimsByOwner.containsKey(owner)) return Set.of();
+    return claimSnapshots.computeIfAbsent(
+        owner, key -> Set.copyOf(claimsByOwner.getOrDefault(key, Set.of())));
   }
 
   public boolean blocked(UUID group, UUID owner) {
@@ -58,8 +69,13 @@ public final class SignalOccupancy {
       UUID owner, Map<UUID, UUID> requested, long tick, Predicate<UUID> nativeBlocked) {
     for (var group : requested.keySet())
       if (blocked(group, owner) || nativeBlocked.test(group)) return false;
-    requested.forEach(
-        (group, boundary) -> claims.put(group, new Claim(owner, boundary, tick + 10)));
+    requested.forEach((group, boundary) -> {
+      var previous = claims.put(group, new Claim(owner, boundary, tick + 10));
+      if (previous == null) {
+        claimsByOwner.computeIfAbsent(owner, key -> new HashSet<>()).add(group);
+        claimSnapshots.remove(owner);
+      }
+    });
     return true;
   }
 }

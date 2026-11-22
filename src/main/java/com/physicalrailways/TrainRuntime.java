@@ -32,7 +32,7 @@ final class TrainRuntime {
       PhysicalSignals.tick(level);
       // Native occupancy queries below must see this tick's ledger and current membership,
       // not last tick's proxy footprint. This also clears projections of obsolete consists.
-      PhysicalSignals.publish(level);
+      PhysicalSignals.prepareQueries(level);
       AutomaticTrains.tick(level, units, DriverControls.consoles(level));
       StationPresence.tick(level);
       DriverControls.publish(level);

@@ -33,6 +33,10 @@ public final class PhysicalSignals {
     final Set<PhysicalTrainProxy> published = new HashSet<>();
     final Map<UUID, UUID> identities = new HashMap<>();
     final Map<UUID, SignalQueries.Request> queries = new HashMap<>();
+    final Map<PhysicalTrainProxy, UUID> publication = new HashMap<>();
+    final Map<PhysicalTrainProxy, Set<UUID>> preparedClaims = new HashMap<>();
+    long publicationTick = Long.MIN_VALUE;
+    TrainConsists.Snapshot publicationSnapshot;
   }
 
   private static final Map<ServerLevel, State> STATES = new WeakHashMap<>();
@@ -65,21 +69,49 @@ public final class PhysicalSignals {
 
   /** Publish only identities already registered for complete, controlled physical consists. */
   static void publish(ServerLevel level) {
+    publish(level, true);
+  }
+
+  static void prepareQueries(ServerLevel level) {
+    publish(level, false);
+  }
+
+  private static void publish(ServerLevel level, boolean sync) {
     var state = STATES.get(level);
     if (state == null) return;
-    var seen = new HashSet<PhysicalTrainProxy>();
-    state.identities.clear();
-    for (var group : TrainConsists.get(level).groups()) {
-      var train = NativeTrainBridge.registered(level, group);
-      if (train == null || !CouplerConnections.cargoComplete(level, group.members())) continue;
-      var owner = group.members().stream().min(UUID::compareTo).orElseThrow();
-      state.identities.put(train.id, owner);
-      train.signals.update(state.ledger.occupiedBy(owner), state.ledger.claimedBy(owner));
-      seen.add(train);
+    var snapshot = TrainConsists.get(level);
+    // Reuse the pre-drive membership scan. Every fifth tick the bridge can rebuild proxies
+    // in the post phase, so reconcile again then before sending final state.
+    if (state.publicationTick != level.getGameTime()
+        || state.publicationSnapshot != snapshot
+        || sync && level.getGameTime() % 5 == 0) {
+      state.publication.clear();
+      state.preparedClaims.clear();
+      state.identities.clear();
+      for (var group : snapshot.groups()) {
+        var train = NativeTrainBridge.registered(level, group);
+        if (train == null || !CouplerConnections.cargoComplete(level, group.members())) continue;
+        var owner = group.members().stream().min(UUID::compareTo).orElseThrow();
+        state.identities.put(train.id, owner);
+        state.publication.put(train, owner);
+      }
+      for (var old : state.published)
+        if (!state.publication.containsKey(old)) old.signals.clearLocal();
+      state.published.clear();
+      state.published.addAll(state.publication.keySet());
+      state.publicationTick = level.getGameTime();
+      state.publicationSnapshot = snapshot;
     }
-    for (var old : state.published) if (!seen.contains(old)) old.signals.clear();
-    state.published.clear();
-    state.published.addAll(seen);
+    state.publication.forEach((train, owner) -> {
+      var claims = state.ledger.claimedBy(owner);
+      // Occupancy is fixed for this tick. The ledger retains immutable claim snapshots
+      // until membership changes, so unchanged post-drive projections need no second update.
+      if (!sync || state.preparedClaims.get(train) != claims) {
+        train.signals.updateLocal(state.ledger.occupiedBy(owner), claims);
+        state.preparedClaims.put(train, claims);
+      }
+      if (sync) train.signals.flush();
+    });
   }
 
   private static AutomaticNavigation network(State state, ServerLevel level, UUID graph) {

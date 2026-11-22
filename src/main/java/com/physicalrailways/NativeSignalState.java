@@ -25,6 +25,11 @@ final class NativeSignalState {
   }
 
   void update(Set<UUID> occupied, Set<UUID> claimed) {
+    updateLocal(occupied, claimed);
+    flush();
+  }
+
+  void updateLocal(Set<UUID> occupied, Set<UUID> claimed) {
     registry = Create.RAILWAYS.signalEdgeGroups;
     trains = Create.RAILWAYS.trains;
     boolean known =
@@ -39,6 +44,9 @@ final class NativeSignalState {
         || !desired.claimed().equals(reservations))
       desired = new SignalFrame(desired.revision() + 1, known, actual, reservations);
     resolve();
+  }
+
+  void flush() {
     String dimension = train.getPresentDimensions().getFirst().location().toString();
     if (!desired.equals(sent) || !dimension.equals(sentDimension)) {
       PacketDistributor.sendToAllPlayers(new NativeTrainNetwork.Update(packet()));
@@ -104,6 +112,10 @@ final class NativeSignalState {
   }
 
   void clear() {
+    clearLocal();
+  }
+
+  void clearLocal() {
     clearProjection();
     desired = new SignalFrame(desired.revision() + 1, false, Set.of(), Set.of());
     registry = Map.of();

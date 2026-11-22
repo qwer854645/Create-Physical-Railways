@@ -59,10 +59,16 @@ public final class SignalCheck {
             && ledger.nativeBlocked(block, otherSignal),
         "native trains stop for a claim while its own entry signal remains clear");
     check(ledger.claim(a, Map.of(block, signal), 6, g -> false), "owner can renew its claim");
+    var cachedClaims = ledger.claimedBy(a);
+    check(cachedClaims == ledger.claimedBy(a), "unchanged claim membership reuses immutable snapshot");
+    check(ledger.claim(a, Map.of(block, signal), 6, g -> false), "claim renewal succeeds");
+    check(cachedClaims == ledger.claimedBy(a), "expiry renewal does not rebuild membership snapshot");
     check(
         !ledger.claim(b, Map.of(next, otherSignal), 6, g -> g.equals(next)),
         "native occupancy and reservation reject a physical claim");
     ledger.refresh(Map.of(a, Set.of(block)), Set.of(a, b), 7);
+    check(!ledger.claimedBy(a).contains(block) && cachedClaims.contains(block),
+        "entering a section invalidates index snapshot without mutating previous readers");
     check(
         ledger.nativeBlocked(block, signal),
         "entering the claimed section replaces a green claim with real red occupation");
@@ -74,6 +80,7 @@ public final class SignalCheck {
         ledger.claim(b, Map.of(next, otherSignal), 16, g -> false),
         "a clear section can be acquired after release");
     ledger.refresh(Map.of(a, Set.of(block)), Set.of(a), 17);
+    check(ledger.claimedBy(b).isEmpty(), "pause removes claims from the owner index");
     check(
         !ledger.nativeBlocked(next, null) && ledger.nativeBlocked(block, null),
         "manual takeover or pause releases future claims but not physical occupation");
