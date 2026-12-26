@@ -106,21 +106,28 @@ public final class PhysicalSignals {
       state.publicationTick = level.getGameTime();
       state.publicationSnapshot = snapshot;
     }
-    state.publication.forEach((train, owner) -> {
-      var claims = state.ledger.claimedBy(owner);
-      // Occupancy is fixed for this tick. The ledger retains immutable claim snapshots
-      // until membership changes, so unchanged post-drive projections need no second update.
-      if (!sync || state.preparedClaims.get(train) != claims) {
-        train.signals.updateLocal(state.ledger.occupiedBy(owner), claims);
-        state.preparedClaims.put(train, claims);
+    var batch = sync ? new NativeTrainNetwork.SignalBatch(
+        tag -> net.neoforged.neoforge.network.PacketDistributor.sendToAllPlayers(
+            new NativeTrainNetwork.Update(tag))) : null;
+    try {
+      state.publication.forEach((train, owner) -> {
+        var claims = state.ledger.claimedBy(owner);
+        // Occupancy is fixed for this tick. Claim snapshots change only with membership.
+        if (!sync || state.preparedClaims.get(train) != claims) {
+          train.signals.updateLocal(state.ledger.occupiedBy(owner), claims);
+          state.preparedClaims.put(train, claims);
+        }
+        if (sync) train.signals.flush(batch::add);
+      });
+      if (sync) {
+        for (var train : state.revoked)
+          if (!state.publication.containsKey(train)
+              && Create.RAILWAYS.trains.get(train.id) == train) train.signals.flush(batch::add);
+        state.revoked.clear();
       }
-      if (sync) train.signals.flush();
-    });
-    if (sync) {
-      for (var train : state.revoked)
-        if (!state.publication.containsKey(train)
-            && Create.RAILWAYS.trains.get(train.id) == train) train.signals.flush();
-      state.revoked.clear();
+    } finally {
+      // Preserve already prepared frames even if a later train fails projection.
+      if (batch != null) batch.flush();
     }
   }
 

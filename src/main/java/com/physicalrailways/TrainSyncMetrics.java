@@ -14,7 +14,8 @@ final class TrainSyncMetrics {
   static void encoded(CompoundTag tag, int bytes) {
     if (!enabled) return;
     BYTES.add(bytes);
-    (tag.getBoolean("SignalOnly") ? SIGNAL : tag.getBoolean("SyncDelta") ? DELTA : FULL).increment();
+    (tag.getBoolean("SignalOnly") || tag.contains("SignalFrames")
+        ? SIGNAL : tag.getBoolean("SyncDelta") ? DELTA : FULL).increment();
   }
 
   static void report(ServerLevel level) {

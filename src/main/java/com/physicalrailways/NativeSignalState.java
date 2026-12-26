@@ -47,9 +47,13 @@ final class NativeSignalState {
   }
 
   void flush() {
+    flush(tag -> PacketDistributor.sendToAllPlayers(new NativeTrainNetwork.Update(tag)));
+  }
+
+  void flush(java.util.function.Consumer<CompoundTag> send) {
     String dimension = train.getPresentDimensions().getFirst().location().toString();
     if (!desired.equals(sent) || !dimension.equals(sentDimension)) {
-      PacketDistributor.sendToAllPlayers(new NativeTrainNetwork.Update(packet()));
+      send.accept(packet());
       sent = desired;
       sentDimension = dimension;
     }

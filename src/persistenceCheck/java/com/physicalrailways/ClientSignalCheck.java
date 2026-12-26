@@ -35,6 +35,61 @@ public final class ClientSignalCheck {
 
   public static void main(String[] args) throws Exception {
     net.minecraft.SharedConstants.tryDetectVersion();
+    var packets = new ArrayList<CompoundTag>();
+    var batch = new NativeTrainNetwork.SignalBatch(packets::add);
+    var expectedFrames = new ArrayList<CompoundTag>();
+    for (int i = 0; i < 35; i++) {
+      var entry = new CompoundTag();
+      entry.putUUID("Id", new UUID(0, i));
+      entry.putBoolean("SignalOnly", true);
+      entry.putString("Dimension", "minecraft:overworld");
+      entry.put("Signals", new SignalFrame(i, true, Set.of(), Set.of()).write());
+      expectedFrames.add(entry.copy());
+      batch.add(entry);
+    }
+    batch.flush();
+    check(packets.size() == 3, "35 complete frames use three bounded packets");
+    var decoded = new ArrayList<CompoundTag>();
+    var oldHandler = NativeTrainNetwork.client;
+    NativeTrainNetwork.client = decoded::add;
+    try {
+      for (var packet : packets) {
+        var wire = new RegistryFriendlyByteBuf(Unpooled.buffer(), RegistryAccess.EMPTY);
+        try {
+          NativeTrainNetwork.Update.CODEC.encode(wire, new NativeTrainNetwork.Update(packet));
+          NativeTrainNetwork.receive(NativeTrainNetwork.Update.CODEC.decode(wire).data());
+          check(wire.readableBytes() == 0, "batch consumes its exact wire payload");
+        } finally { wire.release(); }
+      }
+      check(decoded.equals(expectedFrames), "batch preserves all identities and revisions in order");
+      NativeTrainNetwork.receive(expectedFrames.getFirst());
+      check(decoded.getLast().equals(expectedFrames.getFirst()), "single login frame remains supported");
+      int beforeInvalid = decoded.size();
+      var invalidBatch = new CompoundTag();
+      var invalidEntries = new ListTag();
+      invalidEntries.add(expectedFrames.getFirst().copy());
+      invalidEntries.add(new CompoundTag());
+      invalidBatch.put("SignalFrames", invalidEntries);
+      try {
+        NativeTrainNetwork.receive(invalidBatch);
+        throw new AssertionError("invalid batch accepted");
+      } catch (IllegalArgumentException expected) {
+        check(decoded.size() == beforeInvalid, "invalid batch rejected before partial application");
+      }
+    } finally {
+      NativeTrainNetwork.client = oldHandler;
+    }
+    batch.flush();
+    check(packets.size() == 3, "empty flush sends nothing and previous packets remain immutable");
+    var largePackets = new ArrayList<CompoundTag>();
+    var largeBatch = new NativeTrainNetwork.SignalBatch(largePackets::add);
+    for (int i = 0; i < 3; i++) {
+      var entry = expectedFrames.get(i).copy();
+      entry.putByteArray("Padding", new byte[150_000]);
+      largeBatch.add(entry);
+    }
+    largeBatch.flush();
+    check(largePackets.size() == 3, "byte budget splits large frames before count limit");
     var a = UUID.randomUUID();
     var b = UUID.randomUUID();
     var train = UUID.randomUUID();
