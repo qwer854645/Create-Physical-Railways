@@ -620,7 +620,8 @@ final class AutomaticTrains {
         AutomaticDriveModel.demand(waitingSignal ? signalRoom : remaining, speed, cap, braking);
     c.state(waitingSignal ? ScheduleController.SIGNAL_WAIT : ScheduleController.TRAVELLING);
     bind(group, c.owner, c, p.signs, demand.ceiling(), demand.notch(), false, false);
-    if (level.getGameTime() % 20 == 0)
+    if (TrainConfig.DETAILED_LOGGING.get()
+        && Math.floorMod(level.getGameTime() + c.owner.consoleId.hashCode(), 20) == 0)
       org.slf4j.LoggerFactory.getLogger(PhysicalRailways.ID)
           .info(
               "[AutomaticDrive] target={} remaining={} speed={} ceiling={} notch={} bogies={}"

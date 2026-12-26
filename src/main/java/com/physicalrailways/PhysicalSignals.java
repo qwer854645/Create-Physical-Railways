@@ -31,6 +31,7 @@ public final class PhysicalSignals {
     final Map<UUID, Stop> stops = new HashMap<>();
     final Map<Axle, Previous> previous = new HashMap<>();
     final Set<PhysicalTrainProxy> published = new HashSet<>();
+    final Set<PhysicalTrainProxy> revoked = new HashSet<>();
     final Map<UUID, UUID> identities = new HashMap<>();
     final Map<UUID, SignalQueries.Request> queries = new HashMap<>();
     final Map<PhysicalTrainProxy, UUID> publication = new HashMap<>();
@@ -96,7 +97,10 @@ public final class PhysicalSignals {
         state.publication.put(train, owner);
       }
       for (var old : state.published)
-        if (!state.publication.containsKey(old)) old.signals.clearLocal();
+        if (!state.publication.containsKey(old)) {
+          old.signals.clearLocal();
+          state.revoked.add(old);
+        }
       state.published.clear();
       state.published.addAll(state.publication.keySet());
       state.publicationTick = level.getGameTime();
@@ -112,6 +116,12 @@ public final class PhysicalSignals {
       }
       if (sync) train.signals.flush();
     });
+    if (sync) {
+      for (var train : state.revoked)
+        if (!state.publication.containsKey(train)
+            && Create.RAILWAYS.trains.get(train.id) == train) train.signals.flush();
+      state.revoked.clear();
+    }
   }
 
   private static AutomaticNavigation network(State state, ServerLevel level, UUID graph) {

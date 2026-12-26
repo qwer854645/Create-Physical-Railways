@@ -153,6 +153,13 @@ public final class TrainRuntimeCheck {
 
   public static void main(String[] args) throws Exception {
     faultBoundaries();
+    check(readsField(method("AutomaticTrains", "drive"), "DETAILED_LOGGING"),
+        "periodic automatic driving telemetry respects detailed logging");
+    check(readsField(method("PhysicalSignals", "publish"), "revoked")
+            || code("PhysicalSignals").methods.stream()
+                .filter(m -> m.name.equals("publish"))
+                .anyMatch(m -> readsField(m, "revoked")),
+        "revoked signal identities remain queued for final synchronization");
     check(!calls("NativeSignalState", "updateLocal").contains("NativeTrainNetwork$Update.<init>"),
         "local signal projection does not create network updates");
     check(!calls("NativeSignalState", "updateLocal").contains("NativeSignalState.flush"),
