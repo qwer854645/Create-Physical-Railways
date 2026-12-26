@@ -1154,6 +1154,8 @@ if (project.hasProperty('suspensionValidation')) {
                     providers.gradleProperty('suspensionWorld').getOrElse('Suspension Bench')
                 if (project.hasProperty('suspensionResume'))
                     systemProperty 'physicalrailways.suspensionResume', 'true'
+                if (project.hasProperty('suspensionDual'))
+                    systemProperty 'physicalrailways.suspensionDual', 'true'
                 jvmArgument '-Xmx6G'
             }
         }

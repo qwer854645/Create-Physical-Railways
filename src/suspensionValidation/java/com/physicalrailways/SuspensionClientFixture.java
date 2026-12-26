@@ -27,6 +27,10 @@ public final class SuspensionClientFixture {
   private static final List<String> rows = new ArrayList<>(List.of(
       "tick,phase,carrierMass,displacement,relativeSpeed,designForceDemand,verticalVelocity,detached"));
   private static long substep;
+  private static VehiclePhysics.Unit second;
+  private static final Map<BlockPos, net.minecraft.world.level.block.state.BlockState> loadBaseline = new HashMap<>();
+  private static final List<String> dualRows = new ArrayList<>(List.of(
+      "tick,phase,mass,supports,primaryDisplacement,secondaryDisplacement,verticalSpeed,detached"));
   private static final List<String> physicsRows = new ArrayList<>(List.of(
       "tick,substep,dt,phase,mass,displacement,relativeAnchorSpeed,carrierVerticalSpeed,bogieVerticalSpeed"));
 
@@ -97,6 +101,14 @@ public final class SuspensionClientFixture {
         org.slf4j.LoggerFactory.getLogger("SuspensionBench").info("BENCH_CREATED bogie={}",unit.bogie.getUniqueId());
       }
       if (age == 180) enable();
+      if (Boolean.getBoolean("physicalrailways.suspensionDual") && age == 130) installSecond(level);
+      if (Boolean.getBoolean("physicalrailways.suspensionDual") && age == 160) {
+        var pipe = SubLevelPhysicsSystem.get(level).getPipeline();
+        pipe.resetVelocity(unit.carrier); pipe.resetVelocity(unit.bogie); pipe.resetVelocity(second.bogie);
+        var sample = unit.samples[0];
+        if (sample == null) throw new IllegalStateException("No track for dual carriage rerail");
+        VehiclePlacement.reraileCarriage(unit, sample);
+      }
       if (age == 180 || age == 380 || age == 580)
         org.slf4j.LoggerFactory.getLogger("SuspensionBench").info("BENCH_PHASE age={} no manual input requested",age);
       if (age == 380) {
@@ -116,18 +128,35 @@ public final class SuspensionClientFixture {
         // introducing the angular suspension that this bench has not implemented.
         int layers = age == 1000 || age == 1600 ? 2 : age == 1200 || age == 1800 ? 6 : 0;
         for (int y = 1; y <= 6; y++)
-          for (int x = -1; x <= 1; x++) for (int z = -1; z <= 1; z++)
-            level.setBlock(unit.mount.getBlockPos().offset(x,y,z),
-                (y <= layers ? Blocks.IRON_BLOCK : Blocks.AIR).defaultBlockState(),3);
+          for (int x = -1; x <= 1; x++) for (int z = -1; z <= 1; z++) {
+            var pos = unit.mount.getBlockPos().offset(x,y,z).immutable();
+            var baseline = loadBaseline.computeIfAbsent(pos, level::getBlockState);
+            // Payload can occupy only previously empty cells. Never replace/remove the
+            // carrier's structural beam or count it as disposable cargo.
+            if (!baseline.isAir()) continue;
+            level.setBlock(pos, y <= layers ? Blocks.IRON_BLOCK.defaultBlockState() : baseline,3);
+          }
         unit.carrier.buildMassTracker(); unit.carrier.updateMergedMassData(1);
         SubLevelPhysicsSystem.get(level).getPipeline().onStatsChanged(unit.carrier);
         org.slf4j.LoggerFactory.getLogger("SuspensionBench").info(
             "BENCH_LOAD age={} layers={} mass={}", age,layers,unit.carrier.getMassTracker().getMass());
       }
       if (unit != null && age >= 120 && age % 2 == 0) sample(level);
+      if (second != null && age >= 180 && age % 2 == 0) {
+        if (unit.carrier != second.carrier || unit.supports != 2 || second.supports != 2)
+          throw new IllegalStateException("Dual bench lost shared carrier or support count");
+        if (!unit.mount.verticalSuspensionBench || !second.mount.verticalSuspensionBench)
+          throw new IllegalStateException("Dual bench contains a rigid support");
+        var pipe = SubLevelPhysicsSystem.get(level).getPipeline();
+        dualRows.add(String.format(Locale.ROOT,"%d,%s,%.9f,%d,%.9f,%.9f,%.9f,%s",
+            age,phase(),unit.carrier.getMassTracker().getMass(),unit.supports,
+            displacement(unit),displacement(second),pipe.getLinearVelocity(unit.carrier,new Vector3d()).y,
+            unit.detached || second.detached));
+      }
       if (unit != null && age >= 120 && age % 20 == 0) {
         Files.write(Path.of("suspension-bench-progress.csv"), rows);
         Files.write(Path.of("suspension-substeps-progress.csv"),physicsRows);
+        if (second != null) Files.write(Path.of("suspension-dual-progress.csv"),dualRows);
         Files.writeString(Path.of("suspension-bench-status.txt"),
             "IN_PROGRESS tick=" + age + " / 2400; observe only; do not drag or pause\n");
       }
@@ -143,6 +172,7 @@ public final class SuspensionClientFixture {
         var path=Path.of("suspension-bench.csv");
         Files.write(path,rows);
         Files.write(Path.of("suspension-substeps.csv"),physicsRows);
+        if (second != null) Files.write(Path.of("suspension-dual.csv"),dualRows);
         event.getServer().saveEverything(false,true,true);
         done=true;
         Files.writeString(Path.of("suspension-bench-status.txt"),
@@ -161,11 +191,48 @@ public final class SuspensionClientFixture {
   }
 
   private static void enable() throws Exception {
-    unit.mount.verticalSuspensionBench=true;
-    unit.mount.setChanged();
-    unit.pivot.remove();
     var method=VehiclePhysics.class.getDeclaredMethod("connectPivot",VehiclePhysics.Unit.class);
-    method.setAccessible(true); method.invoke(null,unit);
+    method.setAccessible(true);
+    // Prepare both while server ticking is paused in this fixture callback.
+    var targets = second == null ? List.of(unit) : List.of(unit, second);
+    for (var target : targets) {
+      target.mount.verticalSuspensionBench=true;
+      target.mount.suspensionProfile=unit.mount.suspensionProfile;
+      target.mount.setChanged();
+    }
+    for (var target : targets) {
+      target.pivot.remove();
+      method.invoke(null,target);
+    }
+  }
+
+  private static void installSecond(ServerLevel level) {
+    var origin = unit.mount.getBlockPos();
+    for (int z = 0; z <= 6; z++)
+      level.setBlock(origin.offset(0,1,z),Blocks.OAK_PLANKS.defaultBlockState(),3);
+    unit.carrier.buildMassTracker(); unit.carrier.updateMergedMassData(1);
+    SubLevelPhysicsSystem.get(level).getPipeline().onStatsChanged(unit.carrier);
+    var player = FakePlayerFactory.getMinecraft(level);
+    player.setItemInHand(InteractionHand.MAIN_HAND,new ItemStack(Content.BOGIE_ITEM.get()));
+    var block = origin.offset(0,1,6);
+    var hit = new net.minecraft.world.phys.BlockHitResult(
+        new net.minecraft.world.phys.Vec3(block.getX()+.5,block.getY(),block.getZ()+.5),
+        Direction.DOWN,block,false);
+    VehiclePlacement.place(level,new net.minecraft.world.item.context.UseOnContext(
+        player,InteractionHand.MAIN_HAND,hit));
+    second = VehiclePhysics.cargoUnits(level).stream()
+        .filter(u -> u != unit && u.carrier == unit.carrier).findFirst().orElseThrow();
+    second.mount.braking=true;
+    org.slf4j.LoggerFactory.getLogger("SuspensionBench").info(
+        "BENCH_SECOND carrier={} bogie={} mount={}",second.carrier.getUniqueId(),second.bogie.getUniqueId(),second.mount.getBlockPos());
+  }
+
+  private static double displacement(VehiclePhysics.Unit target) {
+    var pipe=SubLevelPhysicsSystem.get(target.carrier.getLevel()).getPipeline();
+    var a=pipe.readPose(target.carrier,new Pose3d());var b=pipe.readPose(target.bogie,new Pose3d());
+    var axis=new Vector3d(0,1,0).rotate(target.mount.pivotReference).rotate(a.orientation());
+    return VehiclePhysics.world(target.bogie,VerticalSuspension.lower(target),b)
+        .sub(VehiclePhysics.world(target.carrier,VerticalSuspension.upper(target),a)).dot(axis);
   }
 
   private static void resume(ServerLevel level) throws Exception {
@@ -182,7 +249,7 @@ public final class SuspensionClientFixture {
     }
     if (unit != null && age % 2 == 0) sample(level);
     if (age % 20 == 0) Files.write(Path.of("suspension-reload-progress.csv"), rows);
-      if (age == 400) {
+    if (age == 400) {
       if (unit == null || !unit.mount.suspensionProfile.equals(SuspensionProfile.BENCH))
         throw new IllegalStateException("Saved design did not restore exactly");
       Files.write(Path.of("suspension-reload.csv"), rows);
