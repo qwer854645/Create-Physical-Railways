@@ -33,6 +33,8 @@ public final class SuspensionClientFixture {
       "tick,phase,mass,supports,primaryDisplacement,secondaryDisplacement,verticalSpeed,detached"));
   private static final List<String> physicsRows = new ArrayList<>(List.of(
       "tick,substep,dt,phase,mass,displacement,relativeAnchorSpeed,carrierVerticalSpeed,bogieVerticalSpeed"));
+  private static final List<String> jointRows = new ArrayList<>(List.of(
+      "tick,substep,dt,phase,centered,mass,comLocalX,comLocalY,comLocalZ,angularX,angularY,angularZ,primaryDisplacement,secondaryDisplacement,primaryJointImpulseY,secondaryJointImpulseY,primaryAngularImpulseX,primaryAngularImpulseZ,secondaryAngularImpulseX,secondaryAngularImpulseZ"));
 
   @net.neoforged.bus.api.SubscribeEvent
   public static void postPhysics(dev.ryanhcode.sable.neoforge.event.ForgeSablePostPhysicsTickEvent event) {
@@ -55,6 +57,20 @@ public final class SuspensionClientFixture {
       physicsRows.add(String.format(Locale.ROOT,"%d,%d,%.9f,%s,%.9f,%.9f,%.9f,%.9f,%.9f",
           age,substep++,event.getTimeStep(),phase(),unit.carrier.getMassTracker().getMass(),
           wb.sub(wa).dot(axis),pb.sub(pa).dot(axis),va.y,vb.y));
+      if (second != null && age >= 180) {
+        var linearA = new Vector3d(); var angularA = new Vector3d();
+        var linearB = new Vector3d(); var angularB = new Vector3d();
+        unit.pivot.getJointImpulses(linearA,angularA);
+        second.pivot.getJointImpulses(linearB,angularB);
+        var com = new Vector3d(unit.carrier.getMassTracker().getCenterOfMass())
+            .sub(VerticalSuspension.upper(unit));
+        var angular = pipe.getAngularVelocity(unit.carrier,new Vector3d());
+        jointRows.add(String.format(Locale.ROOT,
+            "%d,%d,%.9f,%s,%s,%.9f,%.9f,%.9f,%.9f,%.9f,%.9f,%.9f,%.9f,%.9f,%.9f,%.9f,%.9f,%.9f,%.9f,%.9f",
+            age,substep-1,event.getTimeStep(),phase(),Boolean.getBoolean("physicalrailways.suspensionCentered"),
+            unit.carrier.getMassTracker().getMass(),com.x,com.y,com.z,angular.x,angular.y,angular.z,
+            displacement(unit),displacement(second),linearA.y,linearB.y,angularA.x,angularA.z,angularB.x,angularB.z));
+      }
     } catch (Exception error) {
       failed = true;
       org.slf4j.LoggerFactory.getLogger("SuspensionBench").error("BENCH_PHYSICS_FAILED",error);
@@ -129,7 +145,8 @@ public final class SuspensionClientFixture {
         int layers = age == 1000 || age == 1600 ? 2 : age == 1200 || age == 1800 ? 6 : 0;
         for (int y = 1; y <= 6; y++)
           for (int x = -1; x <= 1; x++) for (int z = -1; z <= 1; z++) {
-            var pos = unit.mount.getBlockPos().offset(x,y,z).immutable();
+            int loadOffset = Boolean.getBoolean("physicalrailways.suspensionCentered") ? 3 : 0;
+            var pos = unit.mount.getBlockPos().offset(x,y,z+loadOffset).immutable();
             var baseline = loadBaseline.computeIfAbsent(pos, level::getBlockState);
             // Payload can occupy only previously empty cells. Never replace/remove the
             // carrier's structural beam or count it as disposable cargo.
@@ -156,6 +173,7 @@ public final class SuspensionClientFixture {
       if (unit != null && age >= 120 && age % 20 == 0) {
         Files.write(Path.of("suspension-bench-progress.csv"), rows);
         Files.write(Path.of("suspension-substeps-progress.csv"),physicsRows);
+        if (second != null) Files.write(Path.of("suspension-joints-progress.csv"),jointRows);
         if (second != null) Files.write(Path.of("suspension-dual-progress.csv"),dualRows);
         Files.writeString(Path.of("suspension-bench-status.txt"),
             "IN_PROGRESS tick=" + age + " / 2400; observe only; do not drag or pause\n");
@@ -172,6 +190,7 @@ public final class SuspensionClientFixture {
         var path=Path.of("suspension-bench.csv");
         Files.write(path,rows);
         Files.write(Path.of("suspension-substeps.csv"),physicsRows);
+        if (second != null) Files.write(Path.of("suspension-joints.csv"),jointRows);
         if (second != null) Files.write(Path.of("suspension-dual.csv"),dualRows);
         event.getServer().saveEverything(false,true,true);
         done=true;
