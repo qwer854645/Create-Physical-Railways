@@ -33,8 +33,17 @@ final class VerticalSuspension {
     var velocityA = velocity(physics, unit.carrier, a, worldA);
     var velocityB = velocity(physics, unit.bogie, b, worldB);
     double rate = velocityB.sub(velocityA).dot(axis);
-    double force = SuspensionProfile.BENCH.force(displacement, rate);
-    var impulse = new Vector3d(axis).mul(force * dt);
+    double massA = unit.carrier.getMassTracker().getMass();
+    double massB = unit.bogie.getMassTracker().getMass();
+    if (!(massA > 0 && massB > 0)) throw new IllegalStateException("Suspension body has no mass");
+    // Translation-only mobility for this angularly locked bench. Rail constraints can reduce
+    // lower-body mobility; off-centre/angular effective mass remains a later validation item.
+    // One carrier budget is shared by all supports. Mixed rigid/elastic carriers remain
+    // a diagnostic setup, not a supported multi-bogie suspension layout.
+    var profile = unit.mount.suspensionProfile.share(unit.supports);
+    double amount = profile.impulse(displacement, rate, dt, 1 / massA + 1 / massB);
+    double force = amount / dt;
+    var impulse = new Vector3d(axis).mul(amount);
     var localImpulseA = new Vector3d(impulse).rotate(new Quaterniond(a.orientation()).conjugate());
     var localImpulseB = new Vector3d(impulse).negate().rotate(new Quaterniond(b.orientation()).conjugate());
     pipe.applyImpulse(unit.carrier, localA, localImpulseA);

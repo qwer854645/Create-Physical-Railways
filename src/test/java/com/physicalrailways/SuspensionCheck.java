@@ -3,6 +3,14 @@ package com.physicalrailways;
 public final class SuspensionCheck {
   public static void main(String[] args) {
     var profile = SuspensionProfile.BENCH;
+    for (int count = 1; count <= 8; count++) {
+      var share = profile.share(count);
+      if (Math.abs(share.stiffness() * count - profile.stiffness()) > 1e-8
+          || Math.abs(share.damping() * count - profile.damping()) > 1e-8
+          || Math.abs(share.maxForce() * count - profile.maxForce()) > 1e-8
+          || share.compression() != profile.compression())
+        throw new AssertionError("carrier spring budget or stroke changed");
+    }
     if (profile.force(.01, 0) <= 0 || profile.force(-.01, 0) >= 0)
       throw new AssertionError("restoring force sign");
     if (profile.force(0, .1) <= 0 || profile.force(0, -.1) >= 0)
@@ -22,6 +30,18 @@ public final class SuspensionCheck {
     }
     try { profile.force(Double.NaN, 0); throw new AssertionError("NaN accepted"); }
     catch (IllegalArgumentException expected) {}
+    for (double dt : new double[] {.05, .025, .0125})
+      for (double mass : new double[] {20, 24, 256}) {
+        double position = 0, velocity = 0;
+        for (int i = 0; i < (int) (20 / dt); i++) {
+          double impulse = profile.impulse(-position, -velocity, dt, 1 / mass);
+          velocity += impulse / mass - 9.81 * dt;
+          position += velocity * dt;
+          if (!Double.isFinite(position) || Math.abs(position) > 1)
+            throw new AssertionError("implicit step diverged");
+        }
+        if (Math.abs(velocity) > 1e-6) throw new AssertionError("implicit step did not settle");
+      }
     try { SuspensionProfile.fromDesign(-1, 2, 1, .1, .1, 100); throw new AssertionError("mass accepted"); }
     catch (IllegalArgumentException expected) {}
     System.out.println("SuspensionCheck: force sign, damping, caps, load sag and invalid values passed; native solver not tested");

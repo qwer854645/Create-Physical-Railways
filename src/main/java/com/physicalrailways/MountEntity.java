@@ -51,6 +51,9 @@ public final class MountEntity extends KineticBlockEntity {
   boolean pivotReferenceKnown;
   // Persist only the experiment selection, never a measured compressed rest position.
   boolean verticalSuspensionBench;
+  SuspensionProfile suspensionProfile = SuspensionProfile.BENCH;
+  boolean suspensionProfileInvalid;
+  CompoundTag unresolvedSuspensionProfile;
 
   public MountEntity(BlockPos p, BlockState s) {
     super(Content.MOUNT_ENTITY.get(), p, s);
@@ -92,8 +95,9 @@ public final class MountEntity extends KineticBlockEntity {
     tag.putDouble("SupportedMass", load);
     tag.putString("RailGauge", gauge.name());
     tag.putInt("BogeyVariant", variant.ordinal());
-    if (verticalSuspensionBench) tag.putInt("VerticalSuspensionBench", 1);
-    else tag.remove("VerticalSuspensionBench");
+    SuspensionSettings.write(tag, verticalSuspensionBench, suspensionProfile);
+    if (suspensionProfileInvalid && unresolvedSuspensionProfile != null)
+      tag.put("SuspensionProfile", unresolvedSuspensionProfile.copy());
     if (pivotReferenceKnown) {
       var ref = new CompoundTag();
       ref.putDouble("X", pivotReference.x);
@@ -117,6 +121,16 @@ public final class MountEntity extends KineticBlockEntity {
     gauge = RailGauge.read(tag.getString("RailGauge"));
     variant = BogeyVariant.read(tag.getInt("BogeyVariant"));
     verticalSuspensionBench = tag.getInt("VerticalSuspensionBench") == 1;
+    suspensionProfileInvalid = false;
+    unresolvedSuspensionProfile = null;
+    try {
+      suspensionProfile = SuspensionSettings.read(tag);
+    } catch (IllegalArgumentException error) {
+      suspensionProfileInvalid = true;
+      unresolvedSuspensionProfile = tag.getCompound("SuspensionProfile").copy();
+      org.slf4j.LoggerFactory.getLogger(PhysicalRailways.ID)
+          .error("Suspension profile unavailable at {}; leaving saved data unchanged", getBlockPos(), error);
+    }
     var ref = tag.getCompound("PivotReference");
     pivotReference.set(
         ref.getDouble("X"), ref.getDouble("Y"), ref.getDouble("Z"), ref.getDouble("W"));

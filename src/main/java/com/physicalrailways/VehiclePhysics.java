@@ -250,6 +250,7 @@ public final class VehiclePhysics {
   static Unit initialize(MountEntity mount) {
     if (!(mount.getLevel() instanceof ServerLevel level) || mount.bogieId == null) return null;
     if (!liveMount(level, mount)) return null;
+    if (mount.suspensionProfileInvalid) return null;
     // Expires an abandoned handoff instead of leaving this plate unable to initialise forever.
     if (mount.handoffPending(level.getGameTime())) return null;
     var container = SubLevelContainer.getContainer(level);
@@ -515,7 +516,7 @@ public final class VehiclePhysics {
                 upper, lower, u.mount.pivotReference, new Quaterniond(), locks));
     u.pivot.setContactsEnabled(false);
     if (u.mount.verticalSuspensionBench) {
-      var profile = SuspensionProfile.BENCH;
+      var profile = u.mount.suspensionProfile;
       u.pivot.setLimit(ConstraintJointAxis.LINEAR_Y, -profile.extension(), profile.compression());
     }
     // Yaw stays free: a bearing has to articulate under the body. It is only centred, with the

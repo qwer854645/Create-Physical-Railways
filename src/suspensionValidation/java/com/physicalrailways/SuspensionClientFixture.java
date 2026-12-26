@@ -44,7 +44,7 @@ public final class SuspensionClientFixture {
         for (int z = -12; z <= 12; z++) level.setBlock(new BlockPos(0,100,z),
             AllBlocks.TRACK.getDefaultState().setValue(TrackBlock.SHAPE, TrackShape.ZO),3);
         for (var player : event.getServer().getPlayerList().getPlayers()) {
-          player.setGameMode(GameType.CREATIVE);
+          player.setGameMode(GameType.SPECTATOR);
           player.connection.teleport(5,104,5,135,25);
         }
       }
@@ -60,6 +60,8 @@ public final class SuspensionClientFixture {
         org.slf4j.LoggerFactory.getLogger("SuspensionBench").info("BENCH_CREATED bogie={}",unit.bogie.getUniqueId());
       }
       if (age == 180) enable();
+      if (age == 180 || age == 380 || age == 580)
+        org.slf4j.LoggerFactory.getLogger("SuspensionBench").info("BENCH_PHASE age={} no manual input requested",age);
       if (age == 380) {
         var pipe=SubLevelPhysicsSystem.get(level).getPipeline();
         var pose=pipe.readPose(unit.carrier,new Pose3d());
@@ -73,11 +75,18 @@ public final class SuspensionClientFixture {
         SubLevelPhysicsSystem.get(level).getPipeline().onStatsChanged(unit.carrier);
       }
       if (unit != null && age >= 120 && age % 2 == 0) sample(level);
+      if (unit != null && age >= 120 && age % 20 == 0) {
+        Files.write(Path.of("suspension-bench-progress.csv"), rows);
+        Files.writeString(Path.of("suspension-bench-status.txt"),
+            "IN_PROGRESS tick=" + age + " / 800; observe only; do not drag or pause\n");
+      }
       if (age == 800) {
         var path=Path.of("suspension-bench.csv");
         Files.write(path,rows);
         event.getServer().saveEverything(false,true,true);
         done=true;
+        Files.writeString(Path.of("suspension-bench-status.txt"),
+            "COMPLETE tick=800; automated sampling finished; manual test not started\n");
         org.slf4j.LoggerFactory.getLogger("SuspensionBench").info("BENCH_DONE samples={} file={}",rows.size()-1,path.toAbsolutePath());
       }
     } catch (Exception error) {

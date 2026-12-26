@@ -700,6 +700,12 @@ tasks.register('checkSignalQueries', JavaExec) {
     mainClass = 'com.physicalrailways.SignalQueryCheck'
 }
 tasks.named('check') { dependsOn 'checkSignalQueries' }
+tasks.register('checkSuspensionSettings', JavaExec) {
+    dependsOn classes, persistenceCheckClasses
+    classpath = sourceSets.persistenceCheck.runtimeClasspath
+    mainClass = 'com.physicalrailways.SuspensionSettingsCheck'
+}
+tasks.named('check') { dependsOn 'checkSuspensionSettings' }
 tasks.register('checkCouplerPersistence', JavaExec) {
     dependsOn classes, persistenceCheckClasses
     classpath = sourceSets.persistenceCheck.runtimeClasspath
@@ -1144,7 +1150,8 @@ if (project.hasProperty('suspensionValidation')) {
             suspensionValidationClient {
                 client()
                 gameDirectory = file('build/suspension-validation-client')
-                programArguments.addAll '--quickPlaySingleplayer', 'Suspension Bench'
+                programArguments.addAll '--quickPlaySingleplayer',
+                    providers.gradleProperty('suspensionWorld').getOrElse('Suspension Bench')
                 jvmArgument '-Xmx6G'
             }
         }
