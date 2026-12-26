@@ -16,6 +16,8 @@ import org.joml.Vector3d;
  */
 public final class NativeTrainBridge {
   private record Registration(PhysicalTrainProxy train, Set<UUID> members) {}
+  private record BogeyMeasurement(VehiclePhysics.Unit unit,
+      dev.ryanhcode.sable.companion.math.Pose3d pose, Vector3d center) {}
 
   private static final Map<ServerLevel, Map<UUID, Registration>> BY_BOGEY = new WeakHashMap<>();
   private static final Map<ServerLevel, Set<UUID>> WARNED = new WeakHashMap<>();
@@ -299,19 +301,31 @@ public final class NativeTrainBridge {
         if (direction.lengthSquared() > 1e-8 && axis.dot(direction) < 0) axis.negate();
       }
       var forward = axis;
-      var sorted =
-          units.stream()
-              .sorted(
-                  Comparator.comparingDouble(
-                          (VehiclePhysics.Unit u) ->
-                              VehiclePhysics.world(u.bogie, u.localCenter).dot(forward))
-                      .reversed())
-              .toList();
+      // Only the two extremal supports enter the query snapshot. Measure each support
+      // once instead of performing native pose reads inside a sorting comparator.
+      BogeyMeasurement front = null, rear = null;
+      double frontRank = 0, rearRank = 0;
+      for (var unit : units) {
+        var pose = SubLevelPhysicsSystem.get(level).getPipeline()
+            .readPose(unit.bogie, new dev.ryanhcode.sable.companion.math.Pose3d());
+        var measurement = new BogeyMeasurement(unit, pose,
+            VehiclePhysics.world(unit.bogie, unit.localCenter, pose));
+        double rank = measurement.center.dot(forward);
+        // Stable sorting previously picked the first maximum and the last minimum.
+        if (front == null || Double.compare(rank, frontRank) > 0) {
+          front = measurement;
+          frontRank = rank;
+        }
+        if (rear == null || Double.compare(rank, rearRank) <= 0) {
+          rear = measurement;
+          rearRank = rank;
+        }
+      }
       var part = new CompoundTag();
       part.putUUID("Body", bodyId);
-      if (!sorted.isEmpty()) {
-        part.put("Front", bogey(sorted.getFirst(), forward));
-        if (sorted.size() > 1) part.put("Rear", bogey(sorted.getLast(), forward));
+      if (front != null) {
+        part.put("Front", bogey(front, forward));
+        if (units.size() > 1) part.put("Rear", bogey(rear, forward));
       } else return null;
       for (var u : units) {
         detached |= u.detached;
@@ -359,13 +373,14 @@ public final class NativeTrainBridge {
     return tag;
   }
 
-  private static CompoundTag bogey(VehiclePhysics.Unit unit, Vector3d forward) {
+  private static CompoundTag bogey(BogeyMeasurement measurement, Vector3d forward) {
+    var unit = measurement.unit;
     var tag = new CompoundTag();
     tag.putInt("Variant", unit.mount.variant.ordinal());
     tag.putString("Support", unit.bogie.getUniqueId().toString());
-    vector(tag, "Center", VehiclePhysics.world(unit.bogie, unit.localCenter));
-    var a = VehiclePhysics.world(unit.bogie, unit.axle(0));
-    var b = VehiclePhysics.world(unit.bogie, unit.axle(1));
+    vector(tag, "Center", measurement.center);
+    var a = VehiclePhysics.world(unit.bogie, unit.axle(0), measurement.pose);
+    var b = VehiclePhysics.world(unit.bogie, unit.axle(1), measurement.pose);
     int first = new Vector3d(a).sub(b).dot(forward) >= 0 ? 0 : 1;
     for (int i = 0; i < 2; i++) {
       var sample = unit.samples[i == 0 ? first : 1 - first];

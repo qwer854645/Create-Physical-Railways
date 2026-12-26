@@ -38,6 +38,23 @@ public final class NativeTrainBridgeCheck {
   }
 
   public static void main(String[] args) throws Exception {
+    var bridge = code("com/physicalrailways/NativeTrainBridge");
+    var measurement = bridge.methods.stream().filter(m -> m.name.equals("measure"))
+        .findFirst().orElseThrow();
+    int poseReads = 0;
+    for (var instruction : measurement.instructions)
+      if (instruction instanceof MethodInsnNode call) {
+        if (call.name.equals("readPose")) poseReads++;
+        check(!call.name.equals("sorted"), "dynamic support selection has no comparator/native read loop");
+      }
+    check(poseReads == 1, "one pose-read site in the support measurement loop");
+    var bogey = bridge.methods.stream().filter(m -> m.name.equals("bogey")).findFirst().orElseThrow();
+    for (var instruction : bogey.instructions)
+      if (instruction instanceof MethodInsnNode call) {
+        check(!call.name.equals("readPose"), "bogey serialization reuses the measured pose");
+        if (call.owner.equals("com/physicalrailways/VehiclePhysics") && call.name.equals("world"))
+          check(call.desc.contains("Pose3d;"), "bogey coordinates use supplied pose");
+      }
     net.minecraft.SharedConstants.tryDetectVersion();
     contract("com/simibubi/create/content/trains/GlobalRailwayManager", "playerLogin");
     contract("com/simibubi/create/content/trains/RailwaySavedData", "save");
