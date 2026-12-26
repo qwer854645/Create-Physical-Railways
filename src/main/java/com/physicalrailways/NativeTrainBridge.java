@@ -20,6 +20,12 @@ public final class NativeTrainBridge {
   private static final Map<ServerLevel, Map<UUID, Registration>> BY_BOGEY = new WeakHashMap<>();
   private static final Map<ServerLevel, Set<UUID>> WARNED = new WeakHashMap<>();
   private static final Map<ServerLevel, Map<UUID, PhysicalTrainProxy>> LIVE = new WeakHashMap<>();
+  private record Layout(
+      Set<UUID> members, Set<ConsistLayout.Link> links,
+      Set<VehiclePhysics.Unit> units,
+      Map<UUID, dev.ryanhcode.sable.sublevel.ServerSubLevel> bodies,
+      Map<UUID, List<VehiclePhysics.Unit>> byBody, List<UUID> order, long checked) {}
+  private static final Map<ServerLevel, Map<UUID, Layout>> LAYOUTS = new WeakHashMap<>();
 
   public static Map<UUID, Train> nativeOnly(Map<UUID, Train> trains) {
     if (trains.values().stream().noneMatch(PhysicalTrainProxy.class::isInstance)) return trains;
@@ -151,6 +157,8 @@ public final class NativeTrainBridge {
     }
     for (var id : List.copyOf(live.keySet())) if (!seen.contains(id)) remove(level, live, id);
     BY_BOGEY.put(level, Map.copyOf(byBogie));
+    var layouts = LAYOUTS.get(level);
+    if (layouts != null) layouts.keySet().retainAll(seen);
   }
 
   private static boolean hasConsole(ServerLevel level, TrainConsists.Group group) {
@@ -202,6 +210,7 @@ public final class NativeTrainBridge {
   }
 
   static void unload(ServerLevel level) {
+    LAYOUTS.remove(level);
     TrainSyncMetrics.reset(level);
     WARNED.remove(level);
     BY_BOGEY.remove(level);
@@ -221,37 +230,40 @@ public final class NativeTrainBridge {
   }
 
   private static CompoundTag snapshot(ServerLevel level, UUID id, TrainConsists.Group group) {
-    var byBody = new HashMap<UUID, List<VehiclePhysics.Unit>>();
-    for (var u : group.units())
-      byBody.computeIfAbsent(u.carrier.getUniqueId(), k -> new ArrayList<>()).add(u);
-    var adjacency = new TreeMap<UUID, Set<UUID>>();
-    for (var body : group.members()) adjacency.put(body, new TreeSet<>());
-    for (var link : group.links()) {
-      adjacency.get(link.a().getUniqueId()).add(link.b().getUniqueId());
-      adjacency.get(link.b().getUniqueId()).add(link.a().getUniqueId());
-    }
-    if (adjacency.values().stream().anyMatch(s -> s.size() > 2)) return null;
-    var start =
-        adjacency.keySet().stream()
-            .filter(b -> adjacency.get(b).size() <= 1)
-            .findFirst()
-            .orElse(null);
-    if (start == null) return null;
-    var order = new ArrayList<UUID>();
-    UUID current = start, previous = null;
-    while (current != null) {
-      if (order.contains(current)) return null;
-      order.add(current);
-      var back = previous;
-      var next =
-          adjacency.get(current).stream().filter(n -> !n.equals(back)).findFirst().orElse(null);
-      previous = current;
-      current = next;
-    }
-    if (order.size() != group.members().size()) return null;
+    var layout = layout(level, id, group);
+    if (layout.order == null) return null;
+    var byBody = layout.byBody;
+    var order = layout.order;
     var centers = new HashMap<UUID, Vector3d>();
     for (var body : group.bodies().values())
       centers.put(body.getUniqueId(), body.boundingBox().center(new Vector3d()));
+    return measure(level, id, group, byBody, order, centers);
+  }
+
+  private static Layout layout(ServerLevel level, UUID id, TrainConsists.Group group) {
+    var cache = LAYOUTS.computeIfAbsent(level, ignored -> new HashMap<>());
+    var links = new HashSet<ConsistLayout.Link>();
+    for (var link : group.links())
+      links.add(new ConsistLayout.Link(link.a().getUniqueId(), link.b().getUniqueId()));
+    var old = cache.get(id);
+    long now = level.getGameTime();
+    if (old != null && now >= old.checked && now - old.checked < 200
+        && old.members.equals(group.members()) && old.links.equals(links)
+        && old.bodies.equals(group.bodies()) && old.units.size() == group.units().size()
+        && old.units.containsAll(group.units())) return old;
+    var byBody = new HashMap<UUID, List<VehiclePhysics.Unit>>();
+    for (var u : group.units())
+      byBody.computeIfAbsent(u.carrier.getUniqueId(), k -> new ArrayList<>()).add(u);
+    byBody.replaceAll((body, units) -> List.copyOf(units));
+    var result = new Layout(Set.copyOf(group.members()), Set.copyOf(links),
+        Set.copyOf(group.units()), Map.copyOf(group.bodies()), Map.copyOf(byBody),
+        ConsistLayout.order(group.members(), links), now);
+    cache.put(id, result);
+    return result;
+  }
+
+  private static CompoundTag measure(ServerLevel level, UUID id, TrainConsists.Group group,
+      Map<UUID, List<VehiclePhysics.Unit>> byBody, List<UUID> order, Map<UUID, Vector3d> centers) {
     var tag = new CompoundTag();
     tag.putUUID("Id", id);
     var driver = group.units().getFirst().driver;

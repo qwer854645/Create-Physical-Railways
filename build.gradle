@@ -254,6 +254,12 @@ tasks.register('checkEndpointIndex', JavaExec) {
     mainClass = 'com.physicalrailways.EndpointIndexCheck'
 }
 tasks.named('check') { dependsOn 'checkEndpointIndex' }
+tasks.register('checkConsistLayout', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.physicalrailways.ConsistLayoutCheck'
+}
+tasks.named('check') { dependsOn 'checkConsistLayout' }
 
 tasks.register('checkJunctionState', JavaExec) {
     dependsOn classes, persistenceCheckClasses
