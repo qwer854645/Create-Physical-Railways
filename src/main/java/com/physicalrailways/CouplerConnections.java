@@ -23,6 +23,7 @@ public final class CouplerConnections {
     final Set<UUID> warned = new HashSet<>();
     final Map<UUID, String> waiting = new HashMap<>();
     final Map<UUID, RecoveryWindow> recovery = new HashMap<>();
+    final EndpointIndex<UUID, CouplerEndpoint> endpointIndex = new EndpointIndex<>();
   }
 
   private static final Map<ServerLevel, State> STATES = new WeakHashMap<>();
@@ -64,6 +65,7 @@ public final class CouplerConnections {
       disconnect(level, e.endpointId, "hardware_changed");
     e.hardwareFrame = frame;
     s.endpoints.put(e.endpointId, e);
+    s.endpointIndex.invalidate(); // The same endpoint may have joined a different sublevel.
     if (e.visualConnected && data.links.forEndpoint(e.endpointId) == null) e.visualPeer(null);
   }
 
@@ -71,6 +73,7 @@ public final class CouplerConnections {
   static void restoreLoaded(ServerLevel level) {
     var data = CouplerSavedData.get(level);
     var s = state(level);
+    s.endpointIndex.invalidate(); // New world-tick query phase; loaded plots may have changed.
     boolean unresolved = false;
     for (var link : data.links.all())
       if (!loaded(level, s.endpoints.get(link.a())) || !loaded(level, s.endpoints.get(link.b()))) {
@@ -100,6 +103,7 @@ public final class CouplerConnections {
     var s = STATES.get(level);
     if (s == null) return;
     s.endpoints.remove(endpoint);
+    s.endpointIndex.invalidate();
     // Unloading a plot must not send block updates into a holder being removed.
     // Keep saved links; endpoint registration will rebuild the joint and visuals.
     var link = CouplerSavedData.get(level).links.forEndpoint(endpoint);
@@ -401,22 +405,28 @@ public final class CouplerConnections {
   static boolean cargoComplete(ServerLevel level, Set<UUID> bodies) {
     var s = STATES.get(level);
     if (s == null) return true;
-    for (var e : s.endpoints.values())
-      if (loaded(level, e)) {
-        var b = body(level, e);
-        if (b == null || !bodies.contains(b.getUniqueId())) continue;
-        var link = CouplerSavedData.get(level).links.forEndpoint(e.endpointId);
-        if (link == null) continue;
-        var live = s.live.get(link.id());
-        if (live == null
-            || !live.joint.isValid()
-            || !loaded(level, live.visualA)
-            || !loaded(level, live.visualB)
-            || live.a.isRemoved()
-            || live.b.isRemoved()
-            || !bodies.contains(live.a.getUniqueId())
-            || !bodies.contains(live.b.getUniqueId())) return false;
-      }
+    s.endpointIndex.prepare(s.endpoints.values(), e -> {
+      if (!loaded(level, e)) return null;
+      var carrier = body(level, e);
+      return carrier == null ? null : carrier.getUniqueId();
+    });
+    for (var bodyId : bodies)
+      for (var e : s.endpointIndex.forBody(bodyId))
+        if (loaded(level, e)) {
+          var b = body(level, e);
+          if (b == null || !bodies.contains(b.getUniqueId())) continue;
+          var link = CouplerSavedData.get(level).links.forEndpoint(e.endpointId);
+          if (link == null) continue;
+          var live = s.live.get(link.id());
+          if (live == null
+              || !live.joint.isValid()
+              || !loaded(level, live.visualA)
+              || !loaded(level, live.visualB)
+              || live.a.isRemoved()
+              || live.b.isRemoved()
+              || !bodies.contains(live.a.getUniqueId())
+              || !bodies.contains(live.b.getUniqueId())) return false;
+        }
     return true;
   }
 
@@ -424,6 +434,7 @@ public final class CouplerConnections {
     var level = physics.getLevel();
     var s = STATES.get(level);
     if (s == null) return;
+    s.endpointIndex.invalidate(); // Never reuse body membership across a physics substep.
     s.endpoints.entrySet().removeIf(e -> !loaded(level, e.getValue()));
     var data = CouplerSavedData.get(level);
     s.waiting.keySet().removeIf(id -> data.links.get(id) == null);
