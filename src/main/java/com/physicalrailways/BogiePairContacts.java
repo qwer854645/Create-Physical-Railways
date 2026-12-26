@@ -51,7 +51,7 @@ final class BogiePairContacts {
                   u,
                   anchor,
                   new BogiePairContact.Pose(
-                      VehiclePhysics.world(u.bogie, anchor),
+                      VehiclePhysics.world(u.bogie, anchor, pose),
                       new Quaterniond(pose.orientation()),
                       !u.detached,
                       BogiePairContact.half(variant))));

@@ -45,7 +45,20 @@ public final class FramesCheck {
         drift > 1e7,
         "dropping the rotation point throws the part millions of blocks away, so a caller that"
             + " forgets it cannot pass as a small inaccuracy: "
-            + drift);
+             + drift);
+    var random = new java.util.Random(20261226);
+    for (int i = 0; i < 1000; i++) {
+      var q = new Quaterniond().rotationXYZ(random.nextDouble() * 6,
+          random.nextDouble() * 6, random.nextDouble() * 6);
+      var local = new Vector3d(rotationPoint).add(random.nextDouble() * 20,
+          random.nextDouble() * 10, random.nextDouble() * 20);
+      var before = new Vector3d(local);
+      var beforeQ = new Quaterniond(q);
+      var expected = new Vector3d(local).sub(rotationPoint).rotate(q).add(bodyPosition);
+      check(Frames.toWorld(local, q, rotationPoint, bodyPosition).equals(expected, 1e-12),
+          "shared transform preserves original arithmetic at plot coordinates");
+      check(local.equals(before) && q.equals(beforeQ), "transform does not mutate shared pose inputs");
+    }
 
     for (int supports = 1; supports <= 4; supports++) {
       Set<BearingLock.Axis> rigid = BearingLock.locked(supports);

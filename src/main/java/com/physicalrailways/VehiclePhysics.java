@@ -110,10 +110,12 @@ public final class VehiclePhysics {
   static Vector3d world(ServerSubLevel body, Vector3dc local) {
     var pose =
         SubLevelPhysicsSystem.get(body.getLevel()).getPipeline().readPose(body, new Pose3d());
-    return new Vector3d(local)
-        .sub(body.logicalPose().rotationPoint())
-        .rotate(pose.orientation())
-        .add(pose.position());
+    return world(body, local, pose);
+  }
+
+  /** Reuse only within the caller's current read-only pose phase, never across solver steps. */
+  static Vector3d world(ServerSubLevel body, Vector3dc local, Pose3d pose) {
+    return Frames.toWorld(local, pose.orientation(), body.logicalPose().rotationPoint(), pose.position());
   }
 
   static double coupledMass(ServerSubLevel carrier) {
@@ -569,11 +571,13 @@ public final class VehiclePhysics {
                 u.reverseTravel);
         boolean reverse = u.reverseTravel;
         int lead = reverse ? 1 : 0, trail = 1 - lead;
+        var atLead = world(u.bogie, u.axle(lead), pose);
+        var atTrail = world(u.bogie, u.axle(trail), pose);
         double approachSpeed =
             Math.abs(pipe.getLinearVelocity(u.bogie, new Vector3d()).dot(heading));
         double nose =
             PhysicalSignals.nose(
-                    u, world(u.bogie, u.axle(lead)), new Vector3d(heading).mul(reverse ? -1 : 1))
+                    u, atLead, new Vector3d(heading).mul(reverse ? -1 : 1))
                 + .25;
         long switchStart = PerfCounters.begin();
         double switchRoom =
@@ -596,7 +600,6 @@ public final class VehiclePhysics {
         switchRoom = ApproachLimit.switchRoom(switchRoom, plan.axle(lead).blocked());
         switchRoom = plan.axle(lead).limit(switchRoom);
         ApproachRooms.record(level, u.carrier.getUniqueId(), switchRoom);
-        var atLead = world(u.bogie, u.axle(lead));
         var leadSample =
             TrackNetwork.follow(
                 level, atLead, heading, u.samples[lead], null, .8, reverse, plan.axle(lead));
@@ -609,7 +612,6 @@ public final class VehiclePhysics {
         // reacquire the nearest branch without asking the route policy or switch reservation.
         u.samples[lead] = leadSample;
         plan.axle(lead).followed(leadSample);
-        var atTrail = world(u.bogie, u.axle(trail));
         var trailSample =
             TrackNetwork.follow(
                 level,
@@ -632,6 +634,7 @@ public final class VehiclePhysics {
             && checkDerailment(u, physics, dt)) continue;
         u.speed = 0;
         u.commandedForce = 0;
+        var inverseOrientation = new Quaterniond(pose.orientation()).conjugate();
         for (int i = 0; i < 2; i++) {
           var sample = u.samples[i];
           var q = sample.orientation();
@@ -659,7 +662,7 @@ public final class VehiclePhysics {
           var impulse =
               new Vector3d(sample.tangent())
                   .mul(force * dt * .5)
-                  .rotate(new Quaterniond(pose.orientation()).conjugate());
+                  .rotate(inverseOrientation);
           // Apply traction at the frame centre height, with front/rear positions distributed along
           // its length.
           var point =

@@ -153,6 +153,17 @@ public final class TrainRuntimeCheck {
 
   public static void main(String[] args) throws Exception {
     faultBoundaries();
+    var poseWorld = code("VehiclePhysics").methods.stream()
+        .filter(m -> m.name.equals("world") && m.desc.contains("Pose3d;"))
+        .findFirst().orElseThrow();
+    boolean pureTransform = false;
+    for (var instruction : poseWorld.instructions)
+      if (instruction instanceof MethodInsnNode call) {
+        check(!call.name.equals("readPose") && !call.name.equals("getPipeline"),
+            "supplied-pose transform never re-reads physics");
+        pureTransform |= call.owner.equals("com/physicalrailways/Frames") && call.name.equals("toWorld");
+      }
+    check(pureTransform, "supplied-pose overload uses the tested plot-coordinate transform");
     check(readsField(method("AutomaticTrains", "drive"), "DETAILED_LOGGING"),
         "periodic automatic driving telemetry respects detailed logging");
     check(readsField(method("PhysicalSignals", "publish"), "revoked")
