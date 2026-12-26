@@ -28,6 +28,13 @@ record SuspensionProfile(double stiffness, double damping, double compression,
         compression, extension, maxForce / supports);
   }
 
+  static double translationalMobility(double upperMass, double lowerMass) {
+    if (!Double.isFinite(upperMass) || !Double.isFinite(lowerMass)
+        || upperMass <= 0 || lowerMass <= 0)
+      throw new IllegalArgumentException("Invalid suspension body mass");
+    return 1 / upperMass + 1 / lowerMass;
+  }
+
   /** Positive separation is lower anchor above upper anchor: compression of the carrier. */
   double force(double separation, double relativeVelocity) {
     if (!Double.isFinite(separation) || !Double.isFinite(relativeVelocity))

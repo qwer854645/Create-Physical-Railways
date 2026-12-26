@@ -78,11 +78,24 @@ public final class SuspensionClientFixture {
         unit.carrier.buildMassTracker(); unit.carrier.updateMergedMassData(1);
         SubLevelPhysicsSystem.get(level).getPipeline().onStatsChanged(unit.carrier);
       }
+      if (age == 1000 || age == 1200 || age == 1400) {
+        // All blocks belong to the existing carrier plot; symmetric load avoids deliberately
+        // introducing the angular suspension that this bench has not implemented.
+        int layers = age == 1000 ? 2 : age == 1200 ? 6 : 0;
+        for (int y = 1; y <= 6; y++)
+          for (int x = -1; x <= 1; x++) for (int z = -1; z <= 1; z++)
+            level.setBlock(unit.mount.getBlockPos().offset(x,y,z),
+                (y <= layers ? Blocks.IRON_BLOCK : Blocks.AIR).defaultBlockState(),3);
+        unit.carrier.buildMassTracker(); unit.carrier.updateMergedMassData(1);
+        SubLevelPhysicsSystem.get(level).getPipeline().onStatsChanged(unit.carrier);
+        org.slf4j.LoggerFactory.getLogger("SuspensionBench").info(
+            "BENCH_LOAD age={} layers={} mass={}", age,layers,unit.carrier.getMassTracker().getMass());
+      }
       if (unit != null && age >= 120 && age % 2 == 0) sample(level);
       if (unit != null && age >= 120 && age % 20 == 0) {
         Files.write(Path.of("suspension-bench-progress.csv"), rows);
         Files.writeString(Path.of("suspension-bench-status.txt"),
-            "IN_PROGRESS tick=" + age + " / 1000; observe only; do not drag or pause\n");
+            "IN_PROGRESS tick=" + age + " / 1600; observe only; do not drag or pause\n");
       }
       if (age == 800) {
         // Same-session joint reconstruction only, not a substitute for world reload.
@@ -92,13 +105,13 @@ public final class SuspensionClientFixture {
         enable();
         org.slf4j.LoggerFactory.getLogger("SuspensionBench").info("BENCH_REBUILD age=800 profile roundtrip and original anchors");
       }
-      if (age == 1000) {
+      if (age == 1600) {
         var path=Path.of("suspension-bench.csv");
         Files.write(path,rows);
         event.getServer().saveEverything(false,true,true);
         done=true;
         Files.writeString(Path.of("suspension-bench-status.txt"),
-            "COMPLETE tick=1000; automated sampling finished; manual test not started\n");
+            "COMPLETE tick=1600; automated sampling finished; manual test not started\n");
         org.slf4j.LoggerFactory.getLogger("SuspensionBench").info("BENCH_DONE samples={} file={}",rows.size()-1,path.toAbsolutePath());
         net.minecraft.client.Minecraft.getInstance().execute(
             () -> net.minecraft.client.Minecraft.getInstance().stop());
@@ -155,7 +168,8 @@ public final class SuspensionClientFixture {
     double displacement=VehiclePhysics.world(unit.bogie,VerticalSuspension.lower(unit),b)
         .sub(VehiclePhysics.world(unit.carrier,VerticalSuspension.upper(unit),a)).dot(axis);
     String phase=Boolean.getBoolean("physicalrailways.suspensionResume") ? "reload"
-        : age<180?"rigid":age<380?"settle":age<580?"disturbance":age<800?"loaded":"rebuilt";
+        : age<180?"rigid":age<380?"settle":age<580?"disturbance":age<800?"loaded"
+        : age<1000?"rebuilt":age<1200?"medium_load":age<1400?"heavy_load":"unloaded";
     rows.add(String.format(Locale.ROOT,"%d,%s,%.9f,%.9f,%.9f,%.9f,%.9f,%s",age,phase,
         unit.carrier.getMassTracker().getMass(),displacement,unit.suspensionRate,unit.suspensionForce,
         pipe.getLinearVelocity(unit.carrier,new Vector3d()).y,unit.detached));

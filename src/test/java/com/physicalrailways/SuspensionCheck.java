@@ -3,6 +3,13 @@ package com.physicalrailways;
 public final class SuspensionCheck {
   public static void main(String[] args) {
     var profile = SuspensionProfile.BENCH;
+    for (double upper : new double[] {20, 92, 236}) {
+      double lower = 80;
+      double mobility = SuspensionProfile.translationalMobility(upper, lower);
+      double effectiveMass = 1 / mobility;
+      if (Math.abs(effectiveMass * profile.stiffness() * mobility - profile.stiffness()) > 1e-8)
+        throw new AssertionError("two-body acceleration conversion changes design stiffness");
+    }
     for (int count = 1; count <= 8; count++) {
       var share = profile.share(count);
       if (Math.abs(share.stiffness() * count - profile.stiffness()) > 1e-8

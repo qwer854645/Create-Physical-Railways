@@ -39,9 +39,9 @@ final class VerticalSuspension {
     // scale by solver effective mass; convert the fixed design coefficients using this
     // angularly locked bench's translational mobility estimate, then solve with limits.
     var profile = unit.mount.suspensionProfile.share(unit.supports);
-    boolean guided = !unit.detached && unit.guides[0] != null && unit.guides[0].isValid()
-        && unit.guides[1] != null && unit.guides[1].isValid();
-    double mobility = 1 / massA + (guided ? 0 : 1 / massB);
+    // The motor normalizes against its own two-body Jacobian, not a body made fixed by
+    // a different joint. Keep both inverse masses even when rail guides support the bogie.
+    double mobility = SuspensionProfile.translationalMobility(massA, massB);
     unit.pivot.setMotor(dev.ryanhcode.sable.api.physics.constraint.ConstraintJointAxis.LINEAR_Y,
         0, profile.stiffness() * mobility, profile.damping() * mobility, true, profile.maxForce());
     unit.suspensionDisplacement = displacement;
