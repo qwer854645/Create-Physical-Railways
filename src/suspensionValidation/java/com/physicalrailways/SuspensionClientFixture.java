@@ -25,7 +25,7 @@ public final class SuspensionClientFixture {
   private static VehiclePhysics.Unit unit;
   private static boolean failed, done;
   private static final List<String> rows = new ArrayList<>(List.of(
-      "tick,phase,carrierMass,displacement,relativeSpeed,springForce,verticalVelocity,detached"));
+      "tick,phase,carrierMass,displacement,relativeSpeed,designForceDemand,verticalVelocity,detached"));
 
   @net.neoforged.bus.api.SubscribeEvent
   public static void tick(ServerTickEvent.Post event) {
@@ -33,6 +33,10 @@ public final class SuspensionClientFixture {
     var level = event.getServer().overworld();
     try {
       age++;
+      if (Boolean.getBoolean("physicalrailways.suspensionResume")) {
+        resume(level);
+        return;
+      }
       if (age == 20) {
         for (int x = -1; x <= 1; x++) for (int z = -2; z <= 2; z++)
           level.setChunkForced(x,z,true);
@@ -78,21 +82,33 @@ public final class SuspensionClientFixture {
       if (unit != null && age >= 120 && age % 20 == 0) {
         Files.write(Path.of("suspension-bench-progress.csv"), rows);
         Files.writeString(Path.of("suspension-bench-status.txt"),
-            "IN_PROGRESS tick=" + age + " / 800; observe only; do not drag or pause\n");
+            "IN_PROGRESS tick=" + age + " / 1000; observe only; do not drag or pause\n");
       }
       if (age == 800) {
+        // Same-session joint reconstruction only, not a substitute for world reload.
+        var saved = new net.minecraft.nbt.CompoundTag();
+        SuspensionSettings.write(saved, true, unit.mount.suspensionProfile);
+        unit.mount.suspensionProfile = SuspensionSettings.read(saved);
+        enable();
+        org.slf4j.LoggerFactory.getLogger("SuspensionBench").info("BENCH_REBUILD age=800 profile roundtrip and original anchors");
+      }
+      if (age == 1000) {
         var path=Path.of("suspension-bench.csv");
         Files.write(path,rows);
         event.getServer().saveEverything(false,true,true);
         done=true;
         Files.writeString(Path.of("suspension-bench-status.txt"),
-            "COMPLETE tick=800; automated sampling finished; manual test not started\n");
+            "COMPLETE tick=1000; automated sampling finished; manual test not started\n");
         org.slf4j.LoggerFactory.getLogger("SuspensionBench").info("BENCH_DONE samples={} file={}",rows.size()-1,path.toAbsolutePath());
+        net.minecraft.client.Minecraft.getInstance().execute(
+            () -> net.minecraft.client.Minecraft.getInstance().stop());
       }
     } catch (Exception error) {
       failed=true;
       org.slf4j.LoggerFactory.getLogger("SuspensionBench").error("BENCH_FAILED age={}",age,error);
       try { Files.write(Path.of("suspension-bench-partial.csv"),rows); } catch(Exception ignored) {}
+      net.minecraft.client.Minecraft.getInstance().execute(
+          () -> net.minecraft.client.Minecraft.getInstance().stop());
     }
   }
 
@@ -104,13 +120,42 @@ public final class SuspensionClientFixture {
     method.setAccessible(true); method.invoke(null,unit);
   }
 
+  private static void resume(ServerLevel level) throws Exception {
+    if (age == 20) {
+      for (int x = -1; x <= 1; x++) for (int z = -2; z <= 2; z++)
+        level.setChunkForced(x, z, true);
+      for (var player : level.getServer().getPlayerList().getPlayers())
+        player.setGameMode(GameType.SPECTATOR);
+    }
+    if (unit == null) {
+      unit = VehiclePhysics.cargoUnits(level).stream()
+          .filter(u -> u.mount.verticalSuspensionBench).findFirst().orElse(null);
+      if (age >= 400 && unit == null) throw new IllegalStateException("Saved suspension did not restore");
+    }
+    if (unit != null && age % 2 == 0) sample(level);
+    if (age % 20 == 0) Files.write(Path.of("suspension-reload-progress.csv"), rows);
+    if (age == 400) {
+      if (unit == null || !unit.mount.suspensionProfile.equals(SuspensionProfile.BENCH))
+        throw new IllegalStateException("Saved design did not restore exactly");
+      Files.write(Path.of("suspension-reload.csv"), rows);
+      level.getServer().saveEverything(false, true, true);
+      done = true;
+      org.slf4j.LoggerFactory.getLogger("SuspensionBench").info(
+          "BENCH_RELOAD_DONE samples={} bogie={} profile={}", rows.size()-1,
+          unit.bogie.getUniqueId(), unit.mount.suspensionProfile);
+      net.minecraft.client.Minecraft.getInstance().execute(
+          () -> net.minecraft.client.Minecraft.getInstance().stop());
+    }
+  }
+
   private static void sample(ServerLevel level) {
     var pipe=SubLevelPhysicsSystem.get(level).getPipeline();
     var a=pipe.readPose(unit.carrier,new Pose3d()); var b=pipe.readPose(unit.bogie,new Pose3d());
     var axis=new Vector3d(0,1,0).rotate(unit.mount.pivotReference).rotate(a.orientation());
     double displacement=VehiclePhysics.world(unit.bogie,VerticalSuspension.lower(unit),b)
         .sub(VehiclePhysics.world(unit.carrier,VerticalSuspension.upper(unit),a)).dot(axis);
-    String phase=age<180?"rigid":age<380?"settle":age<580?"disturbance":"loaded";
+    String phase=Boolean.getBoolean("physicalrailways.suspensionResume") ? "reload"
+        : age<180?"rigid":age<380?"settle":age<580?"disturbance":age<800?"loaded":"rebuilt";
     rows.add(String.format(Locale.ROOT,"%d,%s,%.9f,%.9f,%.9f,%.9f,%.9f,%s",age,phase,
         unit.carrier.getMassTracker().getMass(),displacement,unit.suspensionRate,unit.suspensionForce,
         pipe.getLinearVelocity(unit.carrier,new Vector3d()).y,unit.detached));

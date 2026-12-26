@@ -1152,6 +1152,8 @@ if (project.hasProperty('suspensionValidation')) {
                 gameDirectory = file('build/suspension-validation-client')
                 programArguments.addAll '--quickPlaySingleplayer',
                     providers.gradleProperty('suspensionWorld').getOrElse('Suspension Bench')
+                if (project.hasProperty('suspensionResume'))
+                    systemProperty 'physicalrailways.suspensionResume', 'true'
                 jvmArgument '-Xmx6G'
             }
         }

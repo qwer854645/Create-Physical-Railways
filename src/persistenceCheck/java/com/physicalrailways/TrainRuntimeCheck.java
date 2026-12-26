@@ -159,14 +159,15 @@ public final class TrainRuntimeCheck {
     check(pointSpeed.equals(new org.joml.Vector3d(1, 2, 1), 1e-12),
         "suspension damper measures angular anchor velocity as well as translation");
     var suspension = method("VerticalSuspension", "step");
-    int impulses = 0;
+    int motors = 0;
     for (var instruction : suspension.instructions)
       if (instruction instanceof MethodInsnNode call) {
-        if (call.name.equals("applyImpulse")) impulses++;
+        if (call.name.equals("setMotor")) motors++;
+        check(!call.name.equals("applyImpulse"), "native suspension does not also apply external spring impulses");
         check(!call.name.equals("setPose") && !call.name.equals("teleport"),
             "vertical experiment never teleports either body");
       }
-    check(impulses == 2, "spring acts on both connected bodies");
+    check(motors == 1, "one native spring motor handles the connected bodies");
     var poseWorld = code("VehiclePhysics").methods.stream()
         .filter(m -> m.name.equals("world") && m.desc.contains("Pose3d;"))
         .findFirst().orElseThrow();

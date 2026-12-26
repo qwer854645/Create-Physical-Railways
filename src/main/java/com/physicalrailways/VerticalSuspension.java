@@ -3,7 +3,6 @@ package com.physicalrailways;
 import dev.ryanhcode.sable.companion.math.Pose3d;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import dev.ryanhcode.sable.sublevel.system.SubLevelPhysicsSystem;
-import org.joml.Quaterniond;
 import org.joml.Vector3d;
 
 /** Vertical-only experiment. Angular axes and rail guidance retain their existing rules. */
@@ -36,21 +35,19 @@ final class VerticalSuspension {
     double massA = unit.carrier.getMassTracker().getMass();
     double massB = unit.bogie.getMassTracker().getMass();
     if (!(massA > 0 && massB > 0)) throw new IllegalStateException("Suspension body has no mass");
-    // Translation-only mobility for this angularly locked bench. Rail constraints can reduce
-    // lower-body mobility; off-centre/angular effective mass remains a later validation item.
-    // One carrier budget is shared by all supports. Mixed rigid/elastic carriers remain
-    // a diagnostic setup, not a supported multi-bogie suspension layout.
+    // One carrier budget is shared by all supports. Native Rapier acceleration motors
+    // scale by solver effective mass; convert the fixed design coefficients using this
+    // angularly locked bench's translational mobility estimate, then solve with limits.
     var profile = unit.mount.suspensionProfile.share(unit.supports);
-    double amount = profile.impulse(displacement, rate, dt, 1 / massA + 1 / massB);
-    double force = amount / dt;
-    var impulse = new Vector3d(axis).mul(amount);
-    var localImpulseA = new Vector3d(impulse).rotate(new Quaterniond(a.orientation()).conjugate());
-    var localImpulseB = new Vector3d(impulse).negate().rotate(new Quaterniond(b.orientation()).conjugate());
-    pipe.applyImpulse(unit.carrier, localA, localImpulseA);
-    pipe.applyImpulse(unit.bogie, localB, localImpulseB);
+    boolean guided = !unit.detached && unit.guides[0] != null && unit.guides[0].isValid()
+        && unit.guides[1] != null && unit.guides[1].isValid();
+    double mobility = 1 / massA + (guided ? 0 : 1 / massB);
+    unit.pivot.setMotor(dev.ryanhcode.sable.api.physics.constraint.ConstraintJointAxis.LINEAR_Y,
+        0, profile.stiffness() * mobility, profile.damping() * mobility, true, profile.maxForce());
     unit.suspensionDisplacement = displacement;
     unit.suspensionRate = rate;
-    unit.suspensionForce = force;
+    // Diagnostic design demand, not a measurement of the native joint impulse.
+    unit.suspensionForce = profile.force(displacement, rate);
   }
 
   private static Vector3d velocity(SubLevelPhysicsSystem physics, ServerSubLevel body,

@@ -44,6 +44,36 @@ public final class SuspensionCheck {
       }
     try { SuspensionProfile.fromDesign(-1, 2, 1, .1, .1, 100); throw new AssertionError("mass accepted"); }
     catch (IllegalArgumentException expected) {}
+    // A spring between two free bodies must dissipate relative energy without injecting
+    // net momentum. This is a two-body model, still not a constrained Rapier trial.
+    for (double dt : new double[] {.05, .025, .0125}) {
+      double massA = 20, massB = 80, q = .02, va = 0, vb = 0;
+      double initialEnergy = .5 * profile.stiffness() * q * q;
+      for (int i = 0; i < 200; i++) {
+        double impulse = profile.impulse(q, vb - va, dt, 1 / massA + 1 / massB);
+        va += impulse / massA;
+        vb -= impulse / massB;
+        q += (vb - va) * dt;
+        double energy = .5 * profile.stiffness() * q * q
+            + .5 * massA * va * va + .5 * massB * vb * vb;
+        if (energy > initialEnergy + 1e-8 || Math.abs(massA * va + massB * vb) > 1e-8)
+          throw new AssertionError("spring injected energy or net momentum");
+        initialEnergy = energy;
+      }
+      if (Math.abs(q) > 1e-6) throw new AssertionError("two-body spring did not settle");
+    }
+    for (double dt : new double[] {.05, .025, .0125}) {
+      double mass = 20, position = 0, velocity = 0, gravity = 11;
+      for (int i = 0; i < (int) (20 / dt); i++) {
+        double freeVelocity = velocity - gravity * dt;
+        double impulse = profile.impulse(-position, -freeVelocity, dt, 1 / mass);
+        velocity = freeVelocity + impulse / mass;
+        position += velocity * dt;
+      }
+      if (Math.abs(position + mass * gravity / profile.stiffness()) > 1e-6
+          || Math.abs(velocity) > 1e-6)
+        throw new AssertionError("guided support gravity prediction changes static sag");
+    }
     System.out.println("SuspensionCheck: force sign, damping, caps, load sag and invalid values passed; native solver not tested");
   }
 }
