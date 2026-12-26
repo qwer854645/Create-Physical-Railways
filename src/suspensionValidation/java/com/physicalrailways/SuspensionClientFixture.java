@@ -26,6 +26,39 @@ public final class SuspensionClientFixture {
   private static boolean failed, done;
   private static final List<String> rows = new ArrayList<>(List.of(
       "tick,phase,carrierMass,displacement,relativeSpeed,designForceDemand,verticalVelocity,detached"));
+  private static long substep;
+  private static final List<String> physicsRows = new ArrayList<>(List.of(
+      "tick,substep,dt,phase,mass,displacement,relativeAnchorSpeed,carrierVerticalSpeed,bogieVerticalSpeed"));
+
+  @net.neoforged.bus.api.SubscribeEvent
+  public static void postPhysics(dev.ryanhcode.sable.neoforge.event.ForgeSablePostPhysicsTickEvent event) {
+    if (failed || done || unit == null || age < 120) return;
+    var system = event.getPhysicsSystem();
+    if (system.getLevel() != unit.carrier.getLevel()) return;
+    try {
+      var pipe = system.getPipeline();
+      var a = pipe.readPose(unit.carrier, new Pose3d());
+      var b = pipe.readPose(unit.bogie, new Pose3d());
+      var wa = VehiclePhysics.world(unit.carrier, VerticalSuspension.upper(unit), a);
+      var wb = VehiclePhysics.world(unit.bogie, VerticalSuspension.lower(unit), b);
+      var axis = new Vector3d(0,1,0).rotate(unit.mount.pivotReference).rotate(a.orientation());
+      var va = pipe.getLinearVelocity(unit.carrier,new Vector3d());
+      var vb = pipe.getLinearVelocity(unit.bogie,new Vector3d());
+      var ca = VehiclePhysics.world(unit.carrier,unit.carrier.getMassTracker().getCenterOfMass(),a);
+      var cb = VehiclePhysics.world(unit.bogie,unit.bogie.getMassTracker().getCenterOfMass(),b);
+      var pa = Frames.pointVelocity(va,pipe.getAngularVelocity(unit.carrier,new Vector3d()),wa,ca);
+      var pb = Frames.pointVelocity(vb,pipe.getAngularVelocity(unit.bogie,new Vector3d()),wb,cb);
+      physicsRows.add(String.format(Locale.ROOT,"%d,%d,%.9f,%s,%.9f,%.9f,%.9f,%.9f,%.9f",
+          age,substep++,event.getTimeStep(),phase(),unit.carrier.getMassTracker().getMass(),
+          wb.sub(wa).dot(axis),pb.sub(pa).dot(axis),va.y,vb.y));
+    } catch (Exception error) {
+      failed = true;
+      org.slf4j.LoggerFactory.getLogger("SuspensionBench").error("BENCH_PHYSICS_FAILED",error);
+      try { Files.write(Path.of("suspension-substeps-partial.csv"),physicsRows); } catch(Exception ignored) {}
+      net.minecraft.client.Minecraft.getInstance().execute(
+          () -> net.minecraft.client.Minecraft.getInstance().stop());
+    }
+  }
 
   @net.neoforged.bus.api.SubscribeEvent
   public static void tick(ServerTickEvent.Post event) {
@@ -78,10 +111,10 @@ public final class SuspensionClientFixture {
         unit.carrier.buildMassTracker(); unit.carrier.updateMergedMassData(1);
         SubLevelPhysicsSystem.get(level).getPipeline().onStatsChanged(unit.carrier);
       }
-      if (age == 1000 || age == 1200 || age == 1400) {
+      if (age == 1000 || age == 1200 || age == 1400 || age == 1600 || age == 1800 || age == 2000) {
         // All blocks belong to the existing carrier plot; symmetric load avoids deliberately
         // introducing the angular suspension that this bench has not implemented.
-        int layers = age == 1000 ? 2 : age == 1200 ? 6 : 0;
+        int layers = age == 1000 || age == 1600 ? 2 : age == 1200 || age == 1800 ? 6 : 0;
         for (int y = 1; y <= 6; y++)
           for (int x = -1; x <= 1; x++) for (int z = -1; z <= 1; z++)
             level.setBlock(unit.mount.getBlockPos().offset(x,y,z),
@@ -94,24 +127,26 @@ public final class SuspensionClientFixture {
       if (unit != null && age >= 120 && age % 2 == 0) sample(level);
       if (unit != null && age >= 120 && age % 20 == 0) {
         Files.write(Path.of("suspension-bench-progress.csv"), rows);
+        Files.write(Path.of("suspension-substeps-progress.csv"),physicsRows);
         Files.writeString(Path.of("suspension-bench-status.txt"),
-            "IN_PROGRESS tick=" + age + " / 1600; observe only; do not drag or pause\n");
+            "IN_PROGRESS tick=" + age + " / 2400; observe only; do not drag or pause\n");
       }
-      if (age == 800) {
+      if (age == 800 || age == 2200) {
         // Same-session joint reconstruction only, not a substitute for world reload.
         var saved = new net.minecraft.nbt.CompoundTag();
         SuspensionSettings.write(saved, true, unit.mount.suspensionProfile);
         unit.mount.suspensionProfile = SuspensionSettings.read(saved);
         enable();
-        org.slf4j.LoggerFactory.getLogger("SuspensionBench").info("BENCH_REBUILD age=800 profile roundtrip and original anchors");
+        org.slf4j.LoggerFactory.getLogger("SuspensionBench").info("BENCH_REBUILD age={} profile roundtrip and original anchors",age);
       }
-      if (age == 1600) {
+      if (age == 2400) {
         var path=Path.of("suspension-bench.csv");
         Files.write(path,rows);
+        Files.write(Path.of("suspension-substeps.csv"),physicsRows);
         event.getServer().saveEverything(false,true,true);
         done=true;
         Files.writeString(Path.of("suspension-bench-status.txt"),
-            "COMPLETE tick=1600; automated sampling finished; manual test not started\n");
+            "COMPLETE tick=2400; automated sampling finished; manual test not started\n");
         org.slf4j.LoggerFactory.getLogger("SuspensionBench").info("BENCH_DONE samples={} file={}",rows.size()-1,path.toAbsolutePath());
         net.minecraft.client.Minecraft.getInstance().execute(
             () -> net.minecraft.client.Minecraft.getInstance().stop());
@@ -147,10 +182,11 @@ public final class SuspensionClientFixture {
     }
     if (unit != null && age % 2 == 0) sample(level);
     if (age % 20 == 0) Files.write(Path.of("suspension-reload-progress.csv"), rows);
-    if (age == 400) {
+      if (age == 400) {
       if (unit == null || !unit.mount.suspensionProfile.equals(SuspensionProfile.BENCH))
         throw new IllegalStateException("Saved design did not restore exactly");
       Files.write(Path.of("suspension-reload.csv"), rows);
+      Files.write(Path.of("suspension-reload-substeps.csv"), physicsRows);
       level.getServer().saveEverything(false, true, true);
       done = true;
       org.slf4j.LoggerFactory.getLogger("SuspensionBench").info(
@@ -167,11 +203,17 @@ public final class SuspensionClientFixture {
     var axis=new Vector3d(0,1,0).rotate(unit.mount.pivotReference).rotate(a.orientation());
     double displacement=VehiclePhysics.world(unit.bogie,VerticalSuspension.lower(unit),b)
         .sub(VehiclePhysics.world(unit.carrier,VerticalSuspension.upper(unit),a)).dot(axis);
-    String phase=Boolean.getBoolean("physicalrailways.suspensionResume") ? "reload"
-        : age<180?"rigid":age<380?"settle":age<580?"disturbance":age<800?"loaded"
-        : age<1000?"rebuilt":age<1200?"medium_load":age<1400?"heavy_load":"unloaded";
+    String phase=phase();
     rows.add(String.format(Locale.ROOT,"%d,%s,%.9f,%.9f,%.9f,%.9f,%.9f,%s",age,phase,
         unit.carrier.getMassTracker().getMass(),displacement,unit.suspensionRate,unit.suspensionForce,
         pipe.getLinearVelocity(unit.carrier,new Vector3d()).y,unit.detached));
+  }
+
+  private static String phase() {
+    return Boolean.getBoolean("physicalrailways.suspensionResume") ? "reload"
+        : age<180?"rigid":age<380?"settle":age<580?"disturbance":age<800?"loaded"
+        : age<1000?"rebuilt":age<1200?"medium_load":age<1400?"heavy_load"
+        : age<1600?"unloaded":age<1800?"medium_repeat":age<2000?"heavy_repeat"
+        : age<2200?"unloaded_repeat":"unloaded_rebuilt";
   }
 }
