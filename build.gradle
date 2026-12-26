@@ -1131,6 +1131,33 @@ tasks.register('checkFaultRecovery', JavaExec) {
 tasks.named('check') { dependsOn 'checkFaultRecovery' }
 
 // Isolated screenshot world generator. Never included in the release artifact.
+if (project.hasProperty('suspensionValidation')) {
+    sourceSets {
+        suspensionValidation {
+            compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+            runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath
+        }
+    }
+    neoForge {
+        mods { physicalrailways { sourceSet sourceSets.suspensionValidation } }
+        runs {
+            suspensionValidationClient {
+                client()
+                gameDirectory = file('build/suspension-validation-client')
+                programArguments.addAll '--quickPlaySingleplayer', 'Suspension Bench'
+                jvmArgument '-Xmx6G'
+            }
+        }
+    }
+    tasks.register('copySuspensionValidationMods', Copy) {
+        into file('build/suspension-validation-client/mods')
+        from('libs') { include '*.jar' }
+        from configurations.devRuntimeMods
+        duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    }
+    tasks.named('runSuspensionValidationClient') { dependsOn 'copySuspensionValidationMods' }
+}
+
 if (project.hasProperty('showcase')) {
     sourceSets {
         showcase {

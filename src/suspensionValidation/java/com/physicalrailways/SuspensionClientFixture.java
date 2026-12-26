@@ -1,0 +1,109 @@
+package com.physicalrailways;
+
+import com.simibubi.create.AllBlocks;
+import com.simibubi.create.content.trains.track.TrackBlock;
+import com.simibubi.create.content.trains.track.TrackShape;
+import dev.ryanhcode.sable.companion.math.Pose3d;
+import dev.ryanhcode.sable.sublevel.system.SubLevelPhysicsSystem;
+import java.nio.file.*;
+import java.util.*;
+import net.minecraft.core.*;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.block.Blocks;
+import net.neoforged.neoforge.common.util.FakePlayerFactory;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import org.joml.Vector3d;
+
+/** Integrated-client-only disposable bench; excluded from production artifacts. */
+@net.neoforged.fml.common.EventBusSubscriber(modid = PhysicalRailways.ID,
+    value = net.neoforged.api.distmarker.Dist.CLIENT)
+public final class SuspensionClientFixture {
+  private static int age;
+  private static VehiclePhysics.Unit unit;
+  private static boolean failed, done;
+  private static final List<String> rows = new ArrayList<>(List.of(
+      "tick,phase,carrierMass,displacement,relativeSpeed,springForce,verticalVelocity,detached"));
+
+  @net.neoforged.bus.api.SubscribeEvent
+  public static void tick(ServerTickEvent.Post event) {
+    if (failed || done) return;
+    var level = event.getServer().overworld();
+    try {
+      age++;
+      if (age == 20) {
+        for (int x = -1; x <= 1; x++) for (int z = -2; z <= 2; z++)
+          level.setChunkForced(x,z,true);
+        for (int x = -3; x <= 3; x++) for (int z = -12; z <= 12; z++) {
+          level.setBlock(new BlockPos(x, 99, z), Blocks.STONE.defaultBlockState(), 3);
+          for (int y = 100; y <= 108; y++)
+            level.setBlock(new BlockPos(x,y,z), Blocks.AIR.defaultBlockState(),3);
+        }
+        for (int z = -12; z <= 12; z++) level.setBlock(new BlockPos(0,100,z),
+            AllBlocks.TRACK.getDefaultState().setValue(TrackBlock.SHAPE, TrackShape.ZO),3);
+        for (var player : event.getServer().getPlayerList().getPlayers()) {
+          player.setGameMode(GameType.CREATIVE);
+          player.connection.teleport(5,104,5,135,25);
+        }
+      }
+      if (age == 100) {
+        var player = FakePlayerFactory.getMinecraft(level);
+        player.setGameMode(GameType.CREATIVE);
+        player.getAbilities().instabuild=true;
+        player.setPos(.5,102,.5); player.setYRot(0); player.setXRot(90);
+        player.setItemInHand(InteractionHand.MAIN_HAND,new ItemStack(Content.BOGIE_ITEM.get()));
+        VehiclePlacement.placeAimed(player);
+        unit = VehiclePhysics.cargoUnits(level).stream().findFirst().orElseThrow();
+        unit.mount.braking=true;
+        org.slf4j.LoggerFactory.getLogger("SuspensionBench").info("BENCH_CREATED bogie={}",unit.bogie.getUniqueId());
+      }
+      if (age == 180) enable();
+      if (age == 380) {
+        var pipe=SubLevelPhysicsSystem.get(level).getPipeline();
+        var pose=pipe.readPose(unit.carrier,new Pose3d());
+        var impulse=new Vector3d(0,unit.carrier.getMassTracker().getMass()*.15,0)
+            .rotate(new org.joml.Quaterniond(pose.orientation()).conjugate());
+        pipe.applyImpulse(unit.carrier,unit.carrier.getMassTracker().getCenterOfMass(),impulse);
+      }
+      if (age == 580) {
+        level.setBlock(unit.mount.getBlockPos().above(),Blocks.IRON_BLOCK.defaultBlockState(),3);
+        unit.carrier.buildMassTracker(); unit.carrier.updateMergedMassData(1);
+        SubLevelPhysicsSystem.get(level).getPipeline().onStatsChanged(unit.carrier);
+      }
+      if (unit != null && age >= 120 && age % 2 == 0) sample(level);
+      if (age == 800) {
+        var path=Path.of("suspension-bench.csv");
+        Files.write(path,rows);
+        event.getServer().saveEverything(false,true,true);
+        done=true;
+        org.slf4j.LoggerFactory.getLogger("SuspensionBench").info("BENCH_DONE samples={} file={}",rows.size()-1,path.toAbsolutePath());
+      }
+    } catch (Exception error) {
+      failed=true;
+      org.slf4j.LoggerFactory.getLogger("SuspensionBench").error("BENCH_FAILED age={}",age,error);
+      try { Files.write(Path.of("suspension-bench-partial.csv"),rows); } catch(Exception ignored) {}
+    }
+  }
+
+  private static void enable() throws Exception {
+    unit.mount.verticalSuspensionBench=true;
+    unit.mount.setChanged();
+    unit.pivot.remove();
+    var method=VehiclePhysics.class.getDeclaredMethod("connectPivot",VehiclePhysics.Unit.class);
+    method.setAccessible(true); method.invoke(null,unit);
+  }
+
+  private static void sample(ServerLevel level) {
+    var pipe=SubLevelPhysicsSystem.get(level).getPipeline();
+    var a=pipe.readPose(unit.carrier,new Pose3d()); var b=pipe.readPose(unit.bogie,new Pose3d());
+    var axis=new Vector3d(0,1,0).rotate(unit.mount.pivotReference).rotate(a.orientation());
+    double displacement=VehiclePhysics.world(unit.bogie,VerticalSuspension.lower(unit),b)
+        .sub(VehiclePhysics.world(unit.carrier,VerticalSuspension.upper(unit),a)).dot(axis);
+    String phase=age<180?"rigid":age<380?"settle":age<580?"disturbance":"loaded";
+    rows.add(String.format(Locale.ROOT,"%d,%s,%.9f,%.9f,%.9f,%.9f,%.9f,%s",age,phase,
+        unit.carrier.getMassTracker().getMass(),displacement,unit.suspensionRate,unit.suspensionForce,
+        pipe.getLinearVelocity(unit.carrier,new Vector3d()).y,unit.detached));
+  }
+}
