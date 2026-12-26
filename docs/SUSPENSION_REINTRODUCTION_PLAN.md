@@ -1,6 +1,6 @@
 # 重新引入悬挂：实施与验收方案
 
-日期：2026-12-26。依据当前 VehiclePhysics、BearingLock、BogieYawModel 和专题一对照分析。此文件是设计计划；尚未修改物理实现、默认配置或存档。
+日期：2026-12-26。依据当前 VehiclePhysics、BearingLock、BogieYawModel 和专题一对照分析。已开始历史/接口核查及默认关闭的垂向实验 A，进度和启用边界见 SUSPENSION_BENCH.md；正式悬挂、默认迁移与多架柔化尚未实施。
 
 ## 目标与边界
 

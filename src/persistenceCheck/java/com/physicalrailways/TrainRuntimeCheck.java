@@ -153,6 +153,20 @@ public final class TrainRuntimeCheck {
 
   public static void main(String[] args) throws Exception {
     faultBoundaries();
+    var pointSpeed = Frames.pointVelocity(
+        new org.joml.Vector3d(1, 2, 3), new org.joml.Vector3d(0, 1, 0),
+        new org.joml.Vector3d(2, 0, 0), new org.joml.Vector3d());
+    check(pointSpeed.equals(new org.joml.Vector3d(1, 2, 1), 1e-12),
+        "suspension damper measures angular anchor velocity as well as translation");
+    var suspension = method("VerticalSuspension", "step");
+    int impulses = 0;
+    for (var instruction : suspension.instructions)
+      if (instruction instanceof MethodInsnNode call) {
+        if (call.name.equals("applyImpulse")) impulses++;
+        check(!call.name.equals("setPose") && !call.name.equals("teleport"),
+            "vertical experiment never teleports either body");
+      }
+    check(impulses == 2, "spring acts on both connected bodies");
     var poseWorld = code("VehiclePhysics").methods.stream()
         .filter(m -> m.name.equals("world") && m.desc.contains("Pose3d;"))
         .findFirst().orElseThrow();

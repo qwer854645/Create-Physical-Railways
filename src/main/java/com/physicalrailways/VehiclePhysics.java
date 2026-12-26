@@ -39,6 +39,7 @@ public final class VehiclePhysics {
     final TrackNetwork.Sample[] samples = new TrackNetwork.Sample[2];
     final DerailmentModel.Exposure exposure = new DerailmentModel.Exposure();
     double mass, tractionMass, commandedForce, speed, curveRisk, lateralSpeed, electricWatts;
+    double suspensionDisplacement, suspensionRate, suspensionForce;
     long lastSeen, nextLog, nextHoldLog, derailGraceUntil;
     boolean detached, reverseTravel, trainPowered, electricEquipped;
     int supports = 1;
@@ -57,6 +58,11 @@ public final class VehiclePhysics {
       this.mount = mount;
       this.carrier = carrier;
       this.bogie = bogie;
+      if (bogie.getUniqueId().toString().equals(System.getProperty("physicalrailways.verticalSuspensionBogie", ""))
+          && !mount.verticalSuspensionBench) {
+        mount.verticalSuspensionBench = true;
+        mount.setChanged();
+      }
       localCenter = center(bogie);
       var tag = bogie.getUserDataTag();
       detached = tag != null && tag.getBoolean("GuidedDerailed");
@@ -433,14 +439,16 @@ public final class VehiclePhysics {
     double yawError = Math.toDegrees(Math.atan2(yawForward.x, yawForward.z));
     return String.format(
         java.util.Locale.ROOT,
-        "anchorError=%.5f,tiltDeg=%.3f,yawErrorDeg=%.3f,yawRateDeg=%.3f,pitchRateDeg=%.3f,rollRateDeg=%.3f,mode=%s",
+        "anchorError=%.5f,tiltDeg=%.3f,yawErrorDeg=%.3f,yawRateDeg=%.3f,pitchRateDeg=%.3f,rollRateDeg=%.3f,mode=%s,suspension=%s,displacement=%.5f,relativeSpeed=%.5f,springForce=%.3f",
         world(u.carrier, upper).distance(world(u.bogie, lower)),
         tilt,
         yawError,
         Math.toDegrees(rate.y),
         Math.toDegrees(rate.x),
         Math.toDegrees(rate.z),
-        u.supports == 1 ? "stable" : "articulated");
+        u.supports == 1 ? "stable" : "articulated",
+        u.mount.verticalSuspensionBench ? "vertical_bench" : "rigid",
+        u.suspensionDisplacement, u.suspensionRate, u.suspensionForce);
   }
 
   private static String anchorSummary(Unit u) {
@@ -490,6 +498,7 @@ public final class VehiclePhysics {
             case PITCH -> ConstraintJointAxis.ANGULAR_Z;
             case YAW -> ConstraintJointAxis.ANGULAR_Y;
           });
+    if (u.mount.verticalSuspensionBench) locks.remove(ConstraintJointAxis.LINEAR_Y);
     if (!u.mount.pivotReferenceKnown) {
       var carrier = pipe.readPose(u.carrier, new Pose3d());
       var bogie = pipe.readPose(u.bogie, new Pose3d());
@@ -505,6 +514,10 @@ public final class VehiclePhysics {
             new GenericConstraintConfiguration(
                 upper, lower, u.mount.pivotReference, new Quaterniond(), locks));
     u.pivot.setContactsEnabled(false);
+    if (u.mount.verticalSuspensionBench) {
+      var profile = SuspensionProfile.BENCH;
+      u.pivot.setLimit(ConstraintJointAxis.LINEAR_Y, -profile.extension(), profile.compression());
+    }
     // Yaw stays free: a bearing has to articulate under the body. It is only centred, with the
     // budget shared between the bogies of one carrier.
     var spring = BogieYawModel.spring(u.supports);
@@ -541,6 +554,16 @@ public final class VehiclePhysics {
     if (units == null || units.isEmpty()) return;
     var pipe = physics.getPipeline();
     BodyGuard.beginStep(level.getGameTime());
+    // Suspension still acts when derailed or braking: those states do not weld the bodies.
+    for (var unit : units.values()) {
+      if (!unit.mount.verticalSuspensionBench || !unit.ready(level.getGameTime())) continue;
+      try {
+        if (unit.pivot != null && unit.pivot.isValid() && BodyGuard.readable(physics, unit))
+          VerticalSuspension.step(physics, unit, dt);
+      } catch (RuntimeException error) {
+        TrainFaults.fail(level, unit, "vertical_suspension", error);
+      }
+    }
     long contactsStart = PerfCounters.begin();
     BogiePairContacts.step(physics, units.values(), dt);
     PerfCounters.contacts(level, PerfCounters.elapsed(contactsStart));

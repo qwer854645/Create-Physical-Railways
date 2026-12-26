@@ -68,6 +68,9 @@ neoForge {
                 jvmArgument '-Dphysicalrailways.disableRenderOptimizations=true'
             if (project.hasProperty('lagProbe'))
                 jvmArgument '-Dphysicalrailways.lagProbe=true'
+            // Explicit opt-in for one bogie in a disposable suspension test world.
+            if (project.hasProperty('verticalSuspensionBogie'))
+                systemProperty 'physicalrailways.verticalSuspensionBogie', project.property('verticalSuspensionBogie').toString()
             if (project.hasProperty('captureBogeys')) {
                 systemProperty 'physicalrailways.captureBogeys', 'true'
                 systemProperty 'physicalrailways.captureBogeysOutput', file('build/bogey-capture.json').absolutePath
@@ -260,6 +263,12 @@ tasks.register('checkConsistLayout', JavaExec) {
     mainClass = 'com.physicalrailways.ConsistLayoutCheck'
 }
 tasks.named('check') { dependsOn 'checkConsistLayout' }
+tasks.register('checkSuspension', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.physicalrailways.SuspensionCheck'
+}
+tasks.named('check') { dependsOn 'checkSuspension' }
 
 tasks.register('checkJunctionState', JavaExec) {
     dependsOn classes, persistenceCheckClasses

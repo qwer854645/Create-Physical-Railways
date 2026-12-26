@@ -21,4 +21,9 @@ final class Frames {
   }
 
   private Frames() {}
+
+  static Vector3d pointVelocity(Vector3dc linear, Vector3dc angular,
+      Vector3dc point, Vector3dc center) {
+    return new Vector3d(angular).cross(new Vector3d(point).sub(center)).add(linear);
+  }
 }

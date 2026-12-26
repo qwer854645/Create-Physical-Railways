@@ -1,0 +1,29 @@
+package com.physicalrailways;
+
+public final class SuspensionCheck {
+  public static void main(String[] args) {
+    var profile = SuspensionProfile.BENCH;
+    if (profile.force(.01, 0) <= 0 || profile.force(-.01, 0) >= 0)
+      throw new AssertionError("restoring force sign");
+    if (profile.force(0, .1) <= 0 || profile.force(0, -.1) >= 0)
+      throw new AssertionError("damping opposes relative anchor motion");
+    if (profile.force(100, 100) != profile.maxForce()) throw new AssertionError("force cap");
+    for (double mass : new double[] {64, 128, 256}) {
+      // Explicit test integrator, not the native solver: establish force-model load response.
+      double position = 0, velocity = 0, dt = 1.0 / 1000;
+      for (int i = 0; i < 10_000; i++) {
+        double force = profile.force(-position, -velocity);
+        velocity += (force / mass - 9.81) * dt;
+        position += velocity * dt;
+      }
+      double sag = mass * 9.81 / profile.stiffness();
+      if (Math.abs(position + sag) > 1e-5 || Math.abs(velocity) > 1e-5)
+        throw new AssertionError("settling and mass-dependent sag");
+    }
+    try { profile.force(Double.NaN, 0); throw new AssertionError("NaN accepted"); }
+    catch (IllegalArgumentException expected) {}
+    try { SuspensionProfile.fromDesign(-1, 2, 1, .1, .1, 100); throw new AssertionError("mass accepted"); }
+    catch (IllegalArgumentException expected) {}
+    System.out.println("SuspensionCheck: force sign, damping, caps, load sag and invalid values passed; native solver not tested");
+  }
+}
