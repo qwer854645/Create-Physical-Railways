@@ -262,17 +262,34 @@ public final class SuspensionClientFixture {
         player.setGameMode(GameType.SPECTATOR);
     }
     if (unit == null) {
-      unit = VehiclePhysics.cargoUnits(level).stream()
-          .filter(u -> u.mount.verticalSuspensionBench).findFirst().orElse(null);
+      var restored = VehiclePhysics.cargoUnits(level).stream()
+          .filter(u -> u.mount.verticalSuspensionBench)
+          .sorted(Comparator.comparing(u -> u.mount.getBlockPos())) .toList();
+      int expected = Boolean.getBoolean("physicalrailways.suspensionDual") ? 2 : 1;
+      if (restored.size() == expected) {
+        unit = restored.getFirst();
+        if (expected == 2) second = restored.getLast();
+      }
       if (age >= 400 && unit == null) throw new IllegalStateException("Saved suspension did not restore");
     }
     if (unit != null && age % 2 == 0) sample(level);
+    if (second != null && age % 2 == 0) {
+      if (unit.carrier != second.carrier || unit.supports != 2 || second.supports != 2
+          || !second.mount.suspensionProfile.equals(unit.mount.suspensionProfile))
+        throw new IllegalStateException("Saved dual carrier/support/profile mismatch");
+      var pipe = SubLevelPhysicsSystem.get(level).getPipeline();
+      dualRows.add(String.format(Locale.ROOT,"%d,reload,%.9f,%d,%.9f,%.9f,%.9f,%s",
+          age,unit.carrier.getMassTracker().getMass(),unit.supports,
+          displacement(unit),displacement(second),pipe.getLinearVelocity(unit.carrier,new Vector3d()).y,
+          unit.detached || second.detached));
+    }
     if (age % 20 == 0) Files.write(Path.of("suspension-reload-progress.csv"), rows);
     if (age == 400) {
       if (unit == null || !unit.mount.suspensionProfile.equals(SuspensionProfile.BENCH))
         throw new IllegalStateException("Saved design did not restore exactly");
       Files.write(Path.of("suspension-reload.csv"), rows);
       Files.write(Path.of("suspension-reload-substeps.csv"), physicsRows);
+      if (second != null) Files.write(Path.of("suspension-reload-dual.csv"),dualRows);
       level.getServer().saveEverything(false, true, true);
       done = true;
       org.slf4j.LoggerFactory.getLogger("SuspensionBench").info(
