@@ -500,6 +500,8 @@ public final class VehiclePhysics {
             case YAW -> ConstraintJointAxis.ANGULAR_Y;
           });
     if (u.mount.verticalSuspensionBench) locks.remove(ConstraintJointAxis.LINEAR_Y);
+    if (u.mount.verticalSuspensionBench && u.mount.pitchSuspensionBench)
+      locks.remove(ConstraintJointAxis.ANGULAR_X);
     if (!u.mount.pivotReferenceKnown) {
       var carrier = pipe.readPose(u.carrier, new Pose3d());
       var bogie = pipe.readPose(u.bogie, new Pose3d());
@@ -518,6 +520,11 @@ public final class VehiclePhysics {
     if (u.mount.verticalSuspensionBench) {
       var profile = u.mount.suspensionProfile;
       u.pivot.setLimit(ConstraintJointAxis.LINEAR_Y, -profile.extension(), profile.compression());
+      if (u.mount.pitchSuspensionBench) {
+        u.pivot.setLimit(ConstraintJointAxis.ANGULAR_X, -PitchSuspension.LIMIT, PitchSuspension.LIMIT);
+        u.pivot.setMotor(ConstraintJointAxis.ANGULAR_X, 0, 0,
+            PitchSuspension.damping(u.supports), true, PitchSuspension.maxTorque(u.supports));
+      }
     }
     // Yaw stays free: a bearing has to articulate under the body. It is only centred, with the
     // budget shared between the bogies of one carrier.

@@ -3,6 +3,21 @@ package com.physicalrailways;
 public final class SuspensionCheck {
   public static void main(String[] args) {
     var profile = SuspensionProfile.BENCH;
+    var pitchedForward = new org.joml.Vector3d(0,0,1)
+        .rotate(new org.joml.Quaterniond().rotateX(.05));
+    if (Math.abs(pitchedForward.y) < .01 || Math.abs(pitchedForward.x) > 1e-10)
+      throw new AssertionError("pitch axis must tilt the local-Z travel direction vertically");
+    var rolledForward = new org.joml.Vector3d(0,0,1)
+        .rotate(new org.joml.Quaterniond().rotateZ(.05));
+    if (!rolledForward.equals(new org.joml.Vector3d(0,0,1),1e-10))
+      throw new AssertionError("roll about travel axis must not pitch the forward direction");
+    for (int supports = 1; supports <= 8; supports++) {
+      if (Math.abs(PitchSuspension.damping(supports) * supports - 8) > 1e-10
+          || Math.abs(PitchSuspension.maxTorque(supports) * supports - 1000) > 1e-10)
+        throw new AssertionError("pitch damping budget multiplies with supports");
+    }
+    if (!(PitchSuspension.LIMIT > 0 && PitchSuspension.LIMIT < Math.PI / 4))
+      throw new AssertionError("pitch experiment lacks a small finite limit");
     for (double upper : new double[] {20, 92, 236}) {
       double lower = 80;
       double mobility = SuspensionProfile.translationalMobility(upper, lower);

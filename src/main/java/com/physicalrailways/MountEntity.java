@@ -51,6 +51,7 @@ public final class MountEntity extends KineticBlockEntity {
   boolean pivotReferenceKnown;
   // Persist only the experiment selection, never a measured compressed rest position.
   boolean verticalSuspensionBench;
+  boolean pitchSuspensionBench;
   SuspensionProfile suspensionProfile = SuspensionProfile.BENCH;
   boolean suspensionProfileInvalid;
   CompoundTag unresolvedSuspensionProfile;
@@ -96,6 +97,8 @@ public final class MountEntity extends KineticBlockEntity {
     tag.putString("RailGauge", gauge.name());
     tag.putInt("BogeyVariant", variant.ordinal());
     SuspensionSettings.write(tag, verticalSuspensionBench, suspensionProfile);
+    if (verticalSuspensionBench && pitchSuspensionBench) tag.putInt("PitchSuspensionBench", 1);
+    else tag.remove("PitchSuspensionBench");
     if (suspensionProfileInvalid && unresolvedSuspensionProfile != null)
       tag.put("SuspensionProfile", unresolvedSuspensionProfile.copy());
     if (pivotReferenceKnown) {
@@ -121,6 +124,7 @@ public final class MountEntity extends KineticBlockEntity {
     gauge = RailGauge.read(tag.getString("RailGauge"));
     variant = BogeyVariant.read(tag.getInt("BogeyVariant"));
     verticalSuspensionBench = tag.getInt("VerticalSuspensionBench") == 1;
+    pitchSuspensionBench = verticalSuspensionBench && tag.getInt("PitchSuspensionBench") == 1;
     suspensionProfileInvalid = false;
     unresolvedSuspensionProfile = null;
     try {

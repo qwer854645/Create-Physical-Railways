@@ -42,6 +42,8 @@ public final class SuspensionClientFixture {
       "tick,substep,dt,phase,mass,displacement,relativeAnchorSpeed,carrierVerticalSpeed,bogieVerticalSpeed"));
   private static final List<String> jointRows = new ArrayList<>(List.of(
       "tick,substep,dt,phase,centered,mass,comLocalX,comLocalY,comLocalZ,angularX,angularY,angularZ,primaryDisplacement,secondaryDisplacement,primaryJointImpulseY,secondaryJointImpulseY,primaryAngularImpulseX,primaryAngularImpulseZ,secondaryAngularImpulseX,secondaryAngularImpulseZ"));
+  private static final List<String> pitchRows = new ArrayList<>(List.of(
+      "tick,substep,phase,bogieId,pitchEnabled,relativePitchRadians,relativePitchRate"));
 
   @net.neoforged.bus.api.SubscribeEvent
   public static void postPhysics(dev.ryanhcode.sable.neoforge.event.ForgeSablePostPhysicsTickEvent event) {
@@ -64,6 +66,20 @@ public final class SuspensionClientFixture {
       physicsRows.add(String.format(Locale.ROOT,"%d,%d,%.9f,%s,%.9f,%.9f,%.9f,%.9f,%.9f",
           age,substep++,event.getTimeStep(),phase(),unit.carrier.getMassTracker().getMass(),
           wb.sub(wa).dot(axis),pb.sub(pa).dot(axis),va.y,vb.y));
+      for (var target : second == null ? List.of(unit) : List.of(unit,second)) {
+        var upperPose = pipe.readPose(target.carrier,new Pose3d());
+        var lowerPose = pipe.readPose(target.bogie,new Pose3d());
+        var jointFrame = new org.joml.Quaterniond(upperPose.orientation()).mul(target.mount.pivotReference);
+        var relative = new org.joml.Quaterniond(jointFrame).conjugate().mul(lowerPose.orientation());
+        // Bogie travel is local Z: pitch is twist about joint-local X.
+        double twist = 2 * Math.atan2(relative.x,relative.w);
+        twist = Math.atan2(Math.sin(twist),Math.cos(twist));
+        var relativeAngular = pipe.getAngularVelocity(target.bogie,new Vector3d())
+            .sub(pipe.getAngularVelocity(target.carrier,new Vector3d()))
+            .rotate(new org.joml.Quaterniond(jointFrame).conjugate());
+        pitchRows.add(String.format(Locale.ROOT,"%d,%d,%s,%s,%s,%.9f,%.9f",
+            age,substep-1,phase(),target.bogie.getUniqueId(),target.mount.pitchSuspensionBench,twist,relativeAngular.x));
+      }
       if (second != null && age >= 180) {
         var linearA = new Vector3d(); var angularA = new Vector3d();
         var linearB = new Vector3d(); var angularB = new Vector3d();
@@ -230,6 +246,7 @@ public final class SuspensionClientFixture {
       if (unit != null && age >= 120 && age % 20 == 0) {
         Files.write(Path.of("suspension-bench-progress.csv"), rows);
         Files.write(Path.of("suspension-substeps-progress.csv"),physicsRows);
+        Files.write(Path.of("suspension-pitch-progress.csv"),pitchRows);
         Files.write(Path.of("suspension-identities-progress.csv"),identityRows);
         if (second != null) Files.write(Path.of("suspension-joints-progress.csv"),jointRows);
         if (second != null) Files.write(Path.of("suspension-dual-progress.csv"),dualRows);
@@ -248,6 +265,7 @@ public final class SuspensionClientFixture {
         var path=Path.of("suspension-bench.csv");
         Files.write(path,rows);
         Files.write(Path.of("suspension-substeps.csv"),physicsRows);
+        Files.write(Path.of("suspension-pitch.csv"),pitchRows);
         Files.write(Path.of("suspension-identities.csv"),identityRows);
         if (second != null) Files.write(Path.of("suspension-joints.csv"),jointRows);
         if (second != null) Files.write(Path.of("suspension-dual.csv"),dualRows);
@@ -273,8 +291,12 @@ public final class SuspensionClientFixture {
     method.setAccessible(true);
     // Prepare both while server ticking is paused in this fixture callback.
     var targets = second == null ? List.of(unit) : List.of(unit, second);
+    if (Boolean.getBoolean("physicalrailways.suspensionPitch") && second == null)
+      throw new IllegalStateException("Pitch bench requires two separated supports");
     for (var target : targets) {
       target.mount.verticalSuspensionBench=!Boolean.getBoolean("physicalrailways.suspensionRigidControl");
+      target.mount.pitchSuspensionBench=target.mount.verticalSuspensionBench
+          && Boolean.getBoolean("physicalrailways.suspensionPitch");
       target.mount.suspensionProfile=unit.mount.suspensionProfile;
       target.mount.setChanged();
     }
