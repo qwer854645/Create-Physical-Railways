@@ -377,3 +377,20 @@ Unload-25 已完成：原生移除 UUID b6f5fb3e-7abe-469e-8bbc-884b644f57fa，1
 按 UUID 对齐两端，安装座与 carrier 身份一致、记录中 detached=false、两端 pitchEnabled=true；正常双端采样阶段的 supports=2/参数一致断言通过。末段位移 .00863010288/.00734162632 格，相对 Readiness-24 分别变化 -.00048070612/-.00055417164 格；末段俯仰约 .01216827/.01217503°，记录最高逐端速度 .038800897/.037155996 格/秒。因此仅判定生命周期恢复完成，不宣称无扰动或零漂移。
 
 原始备份 unload25-suspension-reload-identities.csv、unload25-suspension-reload-pitch.csv、unload25-suspension-reload-dual.csv、unload25-suspension-reload-substeps.csv 与 unload25-summary.json。正确逐子步文件是 reload-substeps（538 条，tick=120..399，180..190 无采样）；普通 suspension-substeps.csv 是先前运行遗留，已从本次归档排除。卸载期间剩余支点和车体的连续运动仍未测量，需要下一轮补齐。
+
+## Mechanics-26：卸载窗口剩余支点连续采样
+
+延用 Unload-25 原生卸载/恢复入口，不改生产规则。postPhysics 不再因第二架被移除而整体跳过：始终读取仍存活的首架/车体，仅排除第二架及需要双架句柄的 joint impulse 采样。逐子步 lifecycle CSV 记录 secondaryPresent、blocked、首架 supports、首架 pivot 有效性、首架行程、车体线/角速度与首架 detached；检查运动数据有限，并要求至少实际记录一个缺架子步才允许完成。
+
+缺架期间每 tick 保存 lifecycle-progress，异常保留 lifecycle-partial；结束保存 suspension-lifecycle.csv。首架局部 X 俯仰继续输出在 reload-pitch；reload-substeps 包含首架连续数据。blocked 是采样当下控制状态，卸载调用与下一次故障刷新之间可能存在阶段差，不能仅凭第一次采样就假定已执行完整故障步骤。
+
+本轮无动力需求，卸载仍由显式 API 驱动，参数沿用前轮；需要结合完整结果检查剩余关节有效性、运动峰值及恢复后漂移。尚未返回结果，不宣称缺架机械安全、角限位触发或自然区块加载通过。
+
+Mechanics-26 已完成：完整离线 build/夹具编译通过，BENCH_UNLOAD_DONE recovered=true absentSubsteps=22，BENCH_RELOAD_DONE samples=184，客户端自动保存退出。新增 lifecycle 共 560 条（tick=120..399），其中 tick=180..190 有 22 个缺架子步，不再存在首架采样空窗。
+
+- 缺架窗口 blocked 全为 true、首架 pivotValid 全为 true、primaryDetached 全为 false；首架位移范围 .008957613.. .027597129 格，车体最大线速度 1.465578354 格/秒，最大角速度 .527509034 rad/s。
+- 首架相对局部 X 俯仰达到 5.05976433°，略超 ±5° 种子限位。此轮确实进入角限位附近，不能宣称严格不越界或缺架机械稳定；需要单独研究求解器限位容差、失去支承的恢复力矩和运动控制。控制层 blocked 并不冻结垂向/角运动。
+- 第二架重获句柄后记录最大俯仰约 2.49445°；tick>=191 的车体最大线速度 .772063464 格/秒、最大角速度 .287064582 rad/s。最终两端平均俯仰约 .01217019/.01217602°，位移 .00862248068/.00733398860 格；相对本次卸载前分别变化约 -.00048833/-.00056181 格，不能视为零漂移。
+- 缺架期间首架 supports 字段仍为 2。代码核对发现 VehiclePhysics.update 在 blocked 时跳过支承计数更新/关节重建，因此这是原双支点关节配置保留，不代表仍有两个活支点。该值也不能解释为已经完成单支点重新分摊测试；此轮不修改生产策略，更不能直接在偏转状态改回硬锁。
+
+原始备份 mechanics26-suspension-lifecycle.csv、mechanics26-suspension-reload-identities.csv、mechanics26-suspension-reload-pitch.csv、mechanics26-suspension-reload-dual.csv、mechanics26-suspension-reload-substeps.csv 和 mechanics26-summary.json。结论：显式卸载/恢复生命周期通过，但缺架瞬态运动明显，机械稳定性验收仍阻断。下一步先为缺支承时的关节/力预算策略设计对照，保留当前测量基线；有动力中断、自然区块加载、连续竖曲线仍未验证。

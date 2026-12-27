@@ -71,11 +71,13 @@ public final class SuspensionClientFixture {
       "tick,substep,dt,phase,centered,mass,comLocalX,comLocalY,comLocalZ,angularX,angularY,angularZ,primaryDisplacement,secondaryDisplacement,primaryJointImpulseY,secondaryJointImpulseY,primaryAngularImpulseX,primaryAngularImpulseZ,secondaryAngularImpulseX,secondaryAngularImpulseZ"));
   private static final List<String> pitchRows = new ArrayList<>(List.of(
       "tick,substep,phase,bogieId,pitchEnabled,relativePitchRadians,relativePitchRate"));
+  private static final List<String> lifecycleRows = new ArrayList<>(List.of(
+      "tick,substep,secondaryPresent,blocked,primarySupports,primaryPivotValid,primaryDisplacement,carrierSpeed,carrierAngularSpeed,primaryDetached"));
+  private static int absentSubsteps;
 
   @net.neoforged.bus.api.SubscribeEvent
   public static void postPhysics(dev.ryanhcode.sable.neoforge.event.ForgeSablePostPhysicsTickEvent event) {
-    if (failed || done || unit == null || age < 120
-        || second != null && second.bogie.isRemoved()) return;
+    if (failed || done || unit == null || age < 120) return;
     var system = event.getPhysicsSystem();
     if (system.getLevel() != unit.carrier.getLevel()) return;
     try {
@@ -94,7 +96,20 @@ public final class SuspensionClientFixture {
       physicsRows.add(String.format(Locale.ROOT,"%d,%d,%.9f,%s,%.9f,%.9f,%.9f,%.9f,%.9f",
           age,substep++,event.getTimeStep(),phase(),unit.carrier.getMassTracker().getMass(),
           wb.sub(wa).dot(axis),pb.sub(pa).dot(axis),va.y,vb.y));
-      for (var target : second == null ? List.of(unit) : List.of(unit,second)) {
+      boolean secondaryPresent = second != null && !second.bogie.isRemoved();
+      if (Boolean.getBoolean("physicalrailways.suspensionUnloadProbe")) {
+        double q = displacement(unit);
+        double speed = va.length();
+        double angularSpeed = pipe.getAngularVelocity(unit.carrier,new Vector3d()).length();
+        if (!Double.isFinite(q) || !Double.isFinite(speed) || !Double.isFinite(angularSpeed))
+          throw new IllegalStateException("Nonfinite remaining-support mechanics");
+        if (second != null && !secondaryPresent) absentSubsteps++;
+        lifecycleRows.add(String.format(Locale.ROOT,"%d,%d,%s,%s,%d,%s,%.9f,%.9f,%.9f,%s",
+            age,substep-1,secondaryPresent,
+            TrainFaults.blocked((ServerLevel)system.getLevel(),unit.carrier.getUniqueId()),
+            unit.supports,unit.pivot != null && unit.pivot.isValid(),q,speed,angularSpeed,unit.detached));
+      }
+      for (var target : secondaryPresent ? List.of(unit,second) : List.of(unit)) {
         var upperPose = pipe.readPose(target.carrier,new Pose3d());
         var lowerPose = pipe.readPose(target.bogie,new Pose3d());
         var jointFrame = new org.joml.Quaterniond(upperPose.orientation()).mul(target.mount.pivotReference);
@@ -108,7 +123,7 @@ public final class SuspensionClientFixture {
         pitchRows.add(String.format(Locale.ROOT,"%d,%d,%s,%s,%s,%.9f,%.9f",
             age,substep-1,phase(),target.bogie.getUniqueId(),target.mount.pitchSuspensionBench,twist,relativeAngular.x));
       }
-      if (second != null && age >= 180) {
+      if (secondaryPresent && age >= 180) {
         var linearA = new Vector3d(); var angularA = new Vector3d();
         var linearB = new Vector3d(); var angularB = new Vector3d();
         unit.pivot.getJointImpulses(linearA,angularA);
@@ -126,6 +141,7 @@ public final class SuspensionClientFixture {
       failed = true;
       org.slf4j.LoggerFactory.getLogger("SuspensionBench").error("BENCH_PHYSICS_FAILED",error);
       try { Files.write(Path.of("suspension-substeps-partial.csv"),physicsRows); } catch(Exception ignored) {}
+      try { Files.write(Path.of("suspension-lifecycle-partial.csv"),lifecycleRows); } catch(Exception ignored) {}
       net.minecraft.client.Minecraft.getInstance().execute(
           () -> net.minecraft.client.Minecraft.getInstance().stop());
     }
@@ -421,13 +437,13 @@ public final class SuspensionClientFixture {
       }
       if (age == 400) {
         if (second.bogie.isRemoved() || TrainFaults.blocked(level,unit.carrier.getUniqueId())
-            || !second.mount.pitchSuspensionBench)
+            || !second.mount.pitchSuspensionBench || absentSubsteps == 0)
           throw new IllegalStateException("Support lifecycle did not recover before deadline");
         org.slf4j.LoggerFactory.getLogger("SuspensionBench").info(
-            "BENCH_UNLOAD_DONE uuid={} recovered=true",second.bogie.getUniqueId());
+            "BENCH_UNLOAD_DONE uuid={} recovered=true absentSubsteps={}",second.bogie.getUniqueId(),absentSubsteps);
       }
       if (second.bogie.isRemoved() || TrainFaults.blocked(level,unit.carrier.getUniqueId())) {
-        if (age % 20 == 0) Files.write(Path.of("suspension-lifecycle-progress.csv"),rows);
+        Files.write(Path.of("suspension-lifecycle-progress.csv"),lifecycleRows);
         if (age < 400) return;
       }
     }
@@ -461,6 +477,8 @@ public final class SuspensionClientFixture {
       Files.write(Path.of("suspension-reload-substeps.csv"), physicsRows);
       Files.write(Path.of("suspension-reload-identities.csv"),identityRows);
       Files.write(Path.of("suspension-reload-pitch.csv"),pitchRows);
+      if (Boolean.getBoolean("physicalrailways.suspensionUnloadProbe"))
+        Files.write(Path.of("suspension-lifecycle.csv"),lifecycleRows);
       if (second != null) Files.write(Path.of("suspension-reload-dual.csv"),dualRows);
       level.getServer().saveEverything(false, true, true);
       done = true;
