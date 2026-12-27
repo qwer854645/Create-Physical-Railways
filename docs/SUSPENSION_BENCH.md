@@ -420,3 +420,13 @@ Mechanics-26 已完成：完整离线 build/夹具编译通过，BENCH_UNLOAD_DO
 - 末段两端位移 .00863009136/.00734163960 格，相对本轮卸载前分别变化 -.00048072288/-.00055415220 格；末段平均俯仰约 .01217965/.01217477°，记录均未脱轨。残余高度变化仍存在。
 
 原始文件归档 support-brake27-suspension-lifecycle.csv、support-brake27-suspension-reload-identities.csv、support-brake27-suspension-reload-pitch.csv、support-brake27-suspension-reload-dual.csv、support-brake27-suspension-reload-substeps.csv 与 support-brake27-summary.json，日志 support-brake27-client.log。此为单次前后对照，复用存档但卸载前位移与基线接近；不将约三成改善视为跨车辆保证。结论：应急参数进入/退出路径与速度抑制效果得到本场景支持，缺失支点的静态力矩、限位附近运动及恢复扰动仍需处理，不通过继续加阻尼就宣称解决。本轮不改生产参数。
+
+## Recovery-28：缺支点临时俯仰回正候选
+
+在缺支点应急阻尼基础上引入临时角回正马达，目标始终为原关节参考角 0；不捕获当前偏转、不保存新零点、不重建关节或硬锁。应急混合量缺支点时在 .1 秒内从 0 升到 1，恢复后在 .5 秒内降回 0；原生 acceleration motor 的角刚度系数为 400*blend/readySupports，阻尼在正常预算与 80/readySupports 间插值，最大力矩仍使用既有 1000 总预算。400 是加速度马达系数，不是物理扭矩刚度，不能当作实测承载能力。
+
+该策略仅在既有垂向/俯仰实验上生效，常态角刚度仍为 0；恢复渐退可能与新恢复支点弹簧共同作用，必须实测峰值/行程。故障状态不等于天然需要角回正，此处只针对实际就绪数少于原配置数。原参考角在复杂坡道不一定是合适的临时支撑目标，当前只能作为平轨缺支点候选，不作为通用缺架安全方案。
+
+夹具逐子步增加 pitchRecoveryBlend，恢复完成要求双方 blend=0；模型检查覆盖不同子步下的渐入/渐退与预算，接线检查要求每子步更新 stiffness/damping/blend。下一次统一客户端对比 Support-brake-27 的 5.01432°/.98747 格每秒基线，并检查恢复速度、限位和高度变化。当前尚无此候选的客户端数据，实验默认关闭。
+
+Recovery-28 离线验证完成：recovery28-build.log 显示 BUILD SUCCESSFUL（58s），SuspensionCheck、TrainRuntimeCheck 的 426 项接线检查、compileSuspensionValidationJava 均通过，diff --check 通过。未运行此候选的客户端；这些检查只确认模型与调用接线，不证明临时回正的实际效果或原生求解稳定性。

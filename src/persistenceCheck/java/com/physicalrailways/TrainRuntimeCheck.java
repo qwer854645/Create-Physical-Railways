@@ -174,7 +174,9 @@ public final class TrainRuntimeCheck {
     check(normalMassReads == 2, "both spring anchors include angular effective mass terms");
     var suspensionStepCalls = calls("VehiclePhysics", "stepVehicle");
     check(suspensionStepCalls.contains("PitchSuspension.degraded")
-            && suspensionStepCalls.contains("PitchSuspension.damping")
+            && suspensionStepCalls.contains("PitchSuspension.recoveryDamping")
+            && suspensionStepCalls.contains("PitchSuspension.recoveryStiffness")
+            && suspensionStepCalls.contains("PitchSuspension.advanceRecovery")
             && suspensionStepCalls.contains("PitchSuspension.maxTorque"),
         "physics substeps update degraded pitch motor parameters and recovery");
     check(!suspensionStepCalls.contains("VehiclePhysics.connectPivot"),

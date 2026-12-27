@@ -72,7 +72,7 @@ public final class SuspensionClientFixture {
   private static final List<String> pitchRows = new ArrayList<>(List.of(
       "tick,substep,phase,bogieId,pitchEnabled,relativePitchRadians,relativePitchRate"));
   private static final List<String> lifecycleRows = new ArrayList<>(List.of(
-      "tick,substep,secondaryPresent,blocked,primarySupports,primaryPivotValid,primaryDisplacement,carrierSpeed,carrierAngularSpeed,primaryDetached,pitchSupportDegraded"));
+      "tick,substep,secondaryPresent,blocked,primarySupports,primaryPivotValid,primaryDisplacement,carrierSpeed,carrierAngularSpeed,primaryDetached,pitchSupportDegraded,pitchRecoveryBlend"));
   private static int absentSubsteps;
   private static int degradedAbsentSubsteps, recoveredNormalSubsteps;
 
@@ -111,12 +111,13 @@ public final class SuspensionClientFixture {
         if (age < 180 && unit.pitchSupportDegraded)
           throw new IllegalStateException("Complete dual support unexpectedly uses emergency pitch damping");
         if (age >= 350 && secondaryPresent && !unit.pitchSupportDegraded
-            && !second.pitchSupportDegraded) recoveredNormalSubsteps++;
-        lifecycleRows.add(String.format(Locale.ROOT,"%d,%d,%s,%s,%d,%s,%.9f,%.9f,%.9f,%s,%s",
+            && !second.pitchSupportDegraded && unit.pitchRecoveryBlend == 0
+            && second.pitchRecoveryBlend == 0) recoveredNormalSubsteps++;
+        lifecycleRows.add(String.format(Locale.ROOT,"%d,%d,%s,%s,%d,%s,%.9f,%.9f,%.9f,%s,%s,%.9f",
             age,substep-1,secondaryPresent,
             TrainFaults.blocked((ServerLevel)system.getLevel(),unit.carrier.getUniqueId()),
             unit.supports,unit.pivot != null && unit.pivot.isValid(),q,speed,angularSpeed,unit.detached,
-            unit.pitchSupportDegraded));
+            unit.pitchSupportDegraded,unit.pitchRecoveryBlend));
       }
       for (var target : secondaryPresent ? List.of(unit,second) : List.of(unit)) {
         var upperPose = pipe.readPose(target.carrier,new Pose3d());
@@ -450,6 +451,7 @@ public final class SuspensionClientFixture {
         if (second.bogie.isRemoved() || TrainFaults.blocked(level,unit.carrier.getUniqueId())
             || !second.mount.pitchSuspensionBench || absentSubsteps == 0
             || unit.pitchSupportDegraded || second.pitchSupportDegraded
+            || unit.pitchRecoveryBlend != 0 || second.pitchRecoveryBlend != 0
             || degradedAbsentSubsteps == 0 || recoveredNormalSubsteps == 0)
           throw new IllegalStateException("Support lifecycle did not recover before deadline");
         org.slf4j.LoggerFactory.getLogger("SuspensionBench").info(

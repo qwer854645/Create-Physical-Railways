@@ -41,6 +41,7 @@ public final class VehiclePhysics {
     double mass, tractionMass, commandedForce, speed, curveRisk, lateralSpeed, electricWatts;
     double suspensionDisplacement, suspensionRate, suspensionForce;
     boolean pitchSupportDegraded;
+    double pitchRecoveryBlend;
     long lastSeen, nextLog, nextHoldLog, derailGraceUntil;
     boolean detached, reverseTravel, trainPowered, electricEquipped;
     int supports = 1;
@@ -576,12 +577,18 @@ public final class VehiclePhysics {
           if (unit.mount.pitchSuspensionBench) {
             int ready = readySupports.get(unit.carrier.getUniqueId());
             unit.pitchSupportDegraded = PitchSuspension.degraded(unit.supports, ready);
-            // Do not rebuild or capture a new rest angle while tilted. A zero-stiffness
-            // velocity motor dissipates motion and automatically restores normal damping.
-            unit.pivot.setMotor(ConstraintJointAxis.ANGULAR_X, 0, 0,
-                PitchSuspension.damping(unit.supports, ready), true,
+            unit.pitchRecoveryBlend = PitchSuspension.advanceRecovery(
+                unit.pitchRecoveryBlend, unit.pitchSupportDegraded, dt);
+            // The original joint reference remains the target. Ramp the bounded motor
+            // rather than welding a tilted body or saving a new angular zero.
+            unit.pivot.setMotor(ConstraintJointAxis.ANGULAR_X, 0,
+                PitchSuspension.recoveryStiffness(unit.pitchRecoveryBlend, ready),
+                PitchSuspension.recoveryDamping(unit.pitchRecoveryBlend, unit.supports, ready), true,
                 PitchSuspension.maxTorque(unit.supports, ready));
-          } else unit.pitchSupportDegraded = false;
+          } else {
+            unit.pitchSupportDegraded = false;
+            unit.pitchRecoveryBlend = 0;
+          }
         }
       } catch (RuntimeException error) {
         TrainFaults.fail(level, unit, "vertical_suspension", error);

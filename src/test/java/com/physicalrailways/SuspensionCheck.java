@@ -31,6 +31,22 @@ public final class SuspensionCheck {
           || PitchSuspension.maxTorque(configured, configured) != PitchSuspension.maxTorque(configured))
         throw new AssertionError("restored supports retain emergency pitch parameters");
     }
+    for (double dt : new double[] {.05, .025, .0125}) {
+      double blend = 0;
+      for (int i = 0; i < 20; i++) blend = PitchSuspension.advanceRecovery(blend, true, dt);
+      if (blend != 1) throw new AssertionError("pitch recovery never reaches full response");
+      for (int ready = 1; ready <= 8; ready++) {
+        if (Math.abs(PitchSuspension.recoveryStiffness(blend, ready) * ready - 400) > 1e-10)
+          throw new AssertionError("pitch recovery spring budget multiplies with supports");
+      }
+      for (int i = 0; i < 100; i++) blend = PitchSuspension.advanceRecovery(blend, false, dt);
+      if (blend != 0 || PitchSuspension.recoveryStiffness(blend, 2) != 0
+          || PitchSuspension.recoveryDamping(blend, 2, 2) != PitchSuspension.damping(2))
+        throw new AssertionError("pitch recovery does not release normal articulation");
+      double half = PitchSuspension.advanceRecovery(0, true, .05);
+      if (half != .5 || PitchSuspension.advanceRecovery(half, false, .025) >= half)
+        throw new AssertionError("pitch recovery switches discontinuously");
+    }
     for (double upper : new double[] {20, 92, 236}) {
       double lower = 80;
       double mobility = SuspensionProfile.translationalMobility(upper, lower);
