@@ -377,6 +377,10 @@ public final class SuspensionClientFixture {
       if (unit.carrier != second.carrier || unit.supports != 2 || second.supports != 2
           || !second.mount.suspensionProfile.equals(unit.mount.suspensionProfile))
         throw new IllegalStateException("Saved dual carrier/support/profile mismatch");
+      boolean expectedPitch = Boolean.getBoolean("physicalrailways.suspensionPitch");
+      if (unit.mount.pitchSuspensionBench != expectedPitch
+          || second.mount.pitchSuspensionBench != expectedPitch)
+        throw new IllegalStateException("Saved pitch mode did not restore");
       var pipe = SubLevelPhysicsSystem.get(level).getPipeline();
       dualRows.add(String.format(Locale.ROOT,"%d,reload,%.9f,%d,%.9f,%.9f,%.9f,%s",
           age,unit.carrier.getMassTracker().getMass(),unit.supports,
@@ -390,6 +394,7 @@ public final class SuspensionClientFixture {
       Files.write(Path.of("suspension-reload.csv"), rows);
       Files.write(Path.of("suspension-reload-substeps.csv"), physicsRows);
       Files.write(Path.of("suspension-reload-identities.csv"),identityRows);
+      Files.write(Path.of("suspension-reload-pitch.csv"),pitchRows);
       if (second != null) Files.write(Path.of("suspension-reload-dual.csv"),dualRows);
       level.getServer().saveEverything(false, true, true);
       done = true;

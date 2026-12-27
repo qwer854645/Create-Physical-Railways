@@ -336,3 +336,16 @@ Pitch-23 最终轴向修正后完整 build/夹具编译通过，独立客户端�
 - 本场景显示释放局部 X 后，偏心载荷使两端位移不同并形成有限点头，支持轴向选择，但不证明真实轮重、动态过坡或所有姿态下的 swing/twist 解释正确。旧 BearingLock 文案轴名仍作为历史问题记录，未改旧硬锁集合。
 
 原始备份为外部试验目录 pitch23-suspension-pitch.csv、pitch23-suspension-dual.csv、pitch23-suspension-substeps.csv、pitch23-suspension-identities.csv，以及 pitch23-summary.json。下一步应补受限俯仰标记的真实重进与双端身份对齐，检查缺支点时的处置，并设计连续竖曲线测试；不以生硬平坡折点和角限位代替真实过渡几何。
+
+俯仰真实重进入口新增显式断言：两端 pitchSuspensionBench 必须与本轮预期一致，不重新设置标记；另存 suspension-reload-pitch.csv。对同一 Pitch-23 存档发起客户端恢复，重进结果按 bogie UUID 与前轮 identities/pitch 文件对齐，完整结果返回前不判定恢复合格。
+
+缺支点研究边界：TrainFaults 已有 expected footprint 与缺轴停车，但其制动不冻结垂向/角运动；pitch 模式恢复在剩余单支点上仍保持原限位，不能在偏转时硬锁归零。后续应在可恢复的独立夹具中模拟端点晚加载，检查牵引阻断、剩余支点限位和完整恢复，不能删除实际车体来冒充卸载。当前未新增自动硬锁或支点丢失玩法。
+
+Pitch-23 真实退出重进已完成 199 条主采样，BENCH_RELOAD_DONE 后自动保存退出。两端已保存 pitch 标记均为 true、profile 相等、同 carrier、supports=2 的断言通过，没有重新设置模式或零点；按 bogie UUID 和安装座位置对齐前后 identities 数据：
+
+- b5ad08db-f110-4e01-a35f-102bdba5dd0b：末段位移从 .00911338688 到 .00911082424，变化 -.00000256264 格；安装座身份一致。
+- b6f5fb3e-7abe-469e-8bbc-884b644f57fa：从 .00796637448 到 .00789578016，变化 -.00007059432 格；安装座身份一致。
+- 两端末段平均相对俯仰约 .01166095/.01166070°，最大相对角速度约 .00003824/.00004435 rad/s，detached=false。未观察到大幅恢复漂移或弹射，不称为零误差或所有加载顺序通过。
+- 数据备份 pitch23-suspension-reload-identities.csv、pitch23-suspension-reload-pitch.csv、pitch23-suspension-reload-dual.csv 与 pitch23-reload-summary.json，均在外部试验目录。完整离线 build 和测试源集编译通过。
+
+当前下一阻断项仍是缺支点/晚加载时的机械支承与牵引保持，以及连续竖曲线过渡；本次恢复证据不替代这些场景，也不改变实验默认关闭状态。
