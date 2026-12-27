@@ -97,15 +97,23 @@ public final class SuspensionClientFixture {
         return;
       }
       if (age == 20) {
+        boolean slope = Boolean.getBoolean("physicalrailways.suspensionSlope");
         for (int x = -1; x <= 1; x++) for (int z = -3; z <= 3; z++)
           level.setChunkForced(x,z,true);
         for (int x = -3; x <= 3; x++) for (int z = -40; z <= 40; z++) {
-          level.setBlock(new BlockPos(x, 99, z), Blocks.STONE.defaultBlockState(), 3);
-          for (int y = 100; y <= 108; y++)
+          int trackY = 100 + (slope ? z : 0);
+          level.setBlock(new BlockPos(x, trackY-1, z), Blocks.STONE.defaultBlockState(), 3);
+          for (int y = trackY; y <= trackY+12; y++)
             level.setBlock(new BlockPos(x,y,z), Blocks.AIR.defaultBlockState(),3);
         }
-        for (int z = -40; z <= 40; z++) level.setBlock(new BlockPos(0,100,z),
-            AllBlocks.TRACK.getDefaultState().setValue(TrackBlock.SHAPE, TrackShape.ZO),3);
+        TrackShape shape = TrackShape.ZO;
+        if (slope) shape = Arrays.stream(TrackShape.values())
+            .filter(s -> s.getAxes().size() == 1 && s.getAxes().stream()
+                .anyMatch(v -> Math.abs(v.x) < 1e-8 && v.y * v.z > 0 && Math.abs(v.y) > .1))
+            .findFirst().orElseThrow();
+        for (int z = -40; z <= 40; z++) level.setBlock(new BlockPos(0,100+(slope?z:0),z),
+            AllBlocks.TRACK.getDefaultState().setValue(TrackBlock.SHAPE,shape),3);
+        org.slf4j.LoggerFactory.getLogger("SuspensionBench").info("BENCH_TRACK slope={} shape={} axes={}",slope,shape,shape.getAxes());
         for (var player : event.getServer().getPlayerList().getPlayers()) {
           player.setGameMode(GameType.SPECTATOR);
           player.connection.teleport(5,104,5,135,25);
@@ -122,7 +130,12 @@ public final class SuspensionClientFixture {
         unit.mount.braking=true;
         org.slf4j.LoggerFactory.getLogger("SuspensionBench").info("BENCH_CREATED bogie={}",unit.bogie.getUniqueId());
       }
-      if (age == 180) enable();
+      if (age == 180) {
+        if (Boolean.getBoolean("physicalrailways.suspensionSlope")
+            && (unit.samples[0] == null || Math.abs(unit.samples[0].tangent().y) < .1))
+          throw new IllegalStateException("Slope fixture did not acquire a sloped track");
+        enable();
+      }
       if (Boolean.getBoolean("physicalrailways.suspensionDual") && age == 130) installSecond(level);
       if (Boolean.getBoolean("physicalrailways.suspensionDual") && age == 160) {
         var pipe = SubLevelPhysicsSystem.get(level).getPipeline();
