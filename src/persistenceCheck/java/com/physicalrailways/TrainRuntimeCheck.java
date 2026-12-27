@@ -168,6 +168,10 @@ public final class TrainRuntimeCheck {
             "vertical experiment never teleports either body");
       }
     check(motors == 1, "one native spring motor handles the connected bodies");
+    int normalMassReads = 0;
+    for (var instruction : suspension.instructions)
+      if (instruction instanceof MethodInsnNode call && call.name.equals("getInverseNormalMass")) normalMassReads++;
+    check(normalMassReads == 2, "both spring anchors include angular effective mass terms");
     var poseWorld = code("VehiclePhysics").methods.stream()
         .filter(m -> m.name.equals("world") && m.desc.contains("Pose3d;"))
         .findFirst().orElseThrow();

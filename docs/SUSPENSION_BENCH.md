@@ -212,3 +212,24 @@ Centered-13 完整完成 1141 条主采样、4440 条双架关节子步记录，
 - 原始数据保存在外部试验目录 center13-suspension-joints.csv、center13-suspension-dual.csv、center13-suspension-substeps.csv、center13-suspension-bench.csv 和 center13-summary.json。完整离线 build 和夹具编译通过。
 
 结论：单架的双体平移质量换算不能直接推广到离质心较远的多支点。下一步先查 Rapier 线性 motor 的 Jacobian/归一化有效质量是否含 r×axis 与惯量项，以及硬角关节在迭代中的影响；需要与实际归一化匹配的系数或不同原生力模型入口。禁止凭该轮结果统一乘倍率、扩大行程或称完整多架悬挂通过。生产算法本轮未改，实验继续默认关闭。
+
+## Jacobian-14 候选
+
+固定核对 Rapier 38e92f1 的 joint_constraint_builder.rs：motor_linear 使用 lock_linear 的线性与角 Jacobian；finalize_constraints 的 dot_jj 包含两体平移逆质量与两端角 Jacobian 对逆惯量的贡献。有限 motor 的计算不会因另一个角约束存在而简单删掉这些项。generic 路径同样包含角贡献。
+
+Sable MassData.getInverseNormalMass(position,direction) 已实现 invMass+(r×n)·I^-1·(r×n)，入参锚点和方向均为各自局部/plot 坐标。当前候选对上下两端使用同一世界悬挂轴分别变换到局部后求和，替代只使用 1/mA+1/mB；拒绝非有限/非正结果。设计预算、行程、角锁和载荷不变。
+
+使用全新 Jacobian-14 世界重跑双架中心载荷，结果完成前不宣称固定刚度已校准。getJointImpulses 垂向 0 的原因也已从源码确认：Dof、Limit、Motor 有独立写回槽，Sable 接口读取 joint.impulses，只覆盖通用 Dof，不包含 motor.impulse，故不能作为 motor 实际反力。
+
+源码：https://github.com/ryanhcode/rapier/blob/38e92f117590862481a53df6fc69a5d893e29186/src/dynamics/solver/joint_constraint/joint_constraint_builder.rs 及 generic_joint_constraint.rs；Sable MassData.java。
+
+Jacobian-14 已完整完成，主记录 1141 条、双架记录 1111 条至 tick=2400；实际两轮质量保持 107/251/47。原始备份位于外部试验目录 jacobian14-*，摘要 jacobian14-summary.json。
+
+- 初始质量 43.5，两端压缩 .007441331/.007394244；质量 47 的基线为 .008051983/.007987441。
+- 中载 107 两端 .018542895/.018461575，接近固定总刚度估算 107*11/63165.468≈.01863，不再提前触底；修正前中心场景约 .03128/.03125。
+- 第二次中载 .018482014/.018400375；两轮重载 251 均到约 .03130/.03129，限位共同承载，不能当成自由弹簧平衡。
+- 第一次卸载 .008532792/.008467910，第二次 .008532754/.008467954，最终重建 .008532798/.008467903。首次重载后约 .00048 的基线偏差仍在，但本轮没有继续累积。
+- 尾部 25 条双端位移峰峰值约 10^-6 格或更低，最大采样车体垂向速度约 .00274 格/秒，全程未脱轨；这不是严格静止、动态行驶或软角悬挂验收。
+- 完整离线 build、参数保存检查及 424 项运行边界检查通过，独立客户端自动保存退出。该运行包含当前测试断言和逐子步诊断，参考结论只适用于本平轨硬角双架场景。
+
+当前保留带锚点角惯量项的有效质量换算。下一轮应先对相同算法补偏心载荷、真实双架保存重进和行驶/坡道对照，再引入受限俯仰与侧滚；默认仍刚性，实验继续显式启用。
