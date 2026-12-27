@@ -28,6 +28,7 @@ public final class SuspensionClientFixture {
       "tick,phase,carrierMass,displacement,relativeSpeed,designForceDemand,verticalVelocity,detached"));
   private static long substep;
   private static VehiclePhysics.Unit second;
+  private static final Map<UUID, dev.ryanhcode.sable.api.physics.constraint.GenericConstraintHandle> fixtures = new HashMap<>();
   private static final Map<BlockPos, net.minecraft.world.level.block.state.BlockState> loadBaseline = new HashMap<>();
   private static final List<String> dualRows = new ArrayList<>(List.of(
       "tick,phase,mass,supports,primaryDisplacement,secondaryDisplacement,verticalSpeed,detached"));
@@ -128,6 +129,7 @@ public final class SuspensionClientFixture {
         VehiclePlacement.placeAimed(player);
         unit = VehiclePhysics.cargoUnits(level).stream().findFirst().orElseThrow();
         unit.mount.braking=true;
+        if (Boolean.getBoolean("physicalrailways.suspensionLongitudinalFixture")) fixLongitudinal(unit);
         org.slf4j.LoggerFactory.getLogger("SuspensionBench").info("BENCH_CREATED bogie={}",unit.bogie.getUniqueId());
       }
       if (age == 180) {
@@ -138,11 +140,17 @@ public final class SuspensionClientFixture {
       }
       if (Boolean.getBoolean("physicalrailways.suspensionDual") && age == 130) installSecond(level);
       if (Boolean.getBoolean("physicalrailways.suspensionDual") && age == 160) {
+        for (var fixture : fixtures.values()) if (fixture.isValid()) fixture.remove();
+        fixtures.clear();
         var pipe = SubLevelPhysicsSystem.get(level).getPipeline();
         pipe.resetVelocity(unit.carrier); pipe.resetVelocity(unit.bogie); pipe.resetVelocity(second.bogie);
         var sample = unit.samples[0];
         if (sample == null) throw new IllegalStateException("No track for dual carriage rerail");
         VehiclePlacement.reraileCarriage(unit, sample);
+        if (Boolean.getBoolean("physicalrailways.suspensionLongitudinalFixture")) {
+          fixLongitudinal(unit);
+          fixLongitudinal(second);
+        }
       }
       if (age == 180 || age == 380 || age == 580)
         org.slf4j.LoggerFactory.getLogger("SuspensionBench").info("BENCH_PHASE age={} no manual input requested",age);
@@ -276,6 +284,25 @@ public final class SuspensionClientFixture {
     }
   }
 
+  private static void fixLongitudinal(VehiclePhysics.Unit target) {
+    var pipe = SubLevelPhysicsSystem.get(target.bogie.getLevel()).getPipeline();
+    var previous = fixtures.remove(target.bogie.getUniqueId());
+    if (previous != null && previous.isValid()) previous.remove();
+    var pose = pipe.readPose(target.bogie,new Pose3d());
+    var world = VehiclePhysics.world(target.bogie,target.localCenter,pose);
+    var worldFrame = new org.joml.Quaterniond(pose.orientation())
+        .mul(new org.joml.Quaterniond().rotateY(-Math.PI/2));
+    var guide = pipe.addConstraint(null,target.bogie,
+        new dev.ryanhcode.sable.api.physics.constraint.GenericConstraintConfiguration(
+            world,target.localCenter,worldFrame,new org.joml.Quaterniond().rotateY(-Math.PI/2),
+            EnumSet.of(dev.ryanhcode.sable.api.physics.constraint.ConstraintJointAxis.LINEAR_X)));
+    if (guide == null || !guide.isValid()) throw new IllegalStateException("Fixture joint unavailable");
+    guide.setContactsEnabled(false);
+    fixtures.put(target.bogie.getUniqueId(),guide);
+    org.slf4j.LoggerFactory.getLogger("SuspensionBench").info(
+        "BENCH_FIXTURE age={} bogie={} world={} locked=longitudinal_only",age,target.bogie.getUniqueId(),world);
+  }
+
   private static void installSecond(ServerLevel level) {
     var origin = unit.mount.getBlockPos();
     for (int z = 0; z <= 6; z++)
@@ -369,7 +396,9 @@ public final class SuspensionClientFixture {
         : age<180?"rigid":age<380?"settle":age<580?"disturbance":age<800?"loaded"
         : age<1000?"rebuilt":age<1200?"medium_load":age<1400?"heavy_load"
         : age<1600?"unloaded":age<1800?"medium_repeat":age<2000?"heavy_repeat"
-        : age<2200?"unloaded_repeat":age<2400?"unloaded_rebuilt":age<2410?"coasting":"braking";
+        : age<2200?"unloaded_repeat"
+        : !Boolean.getBoolean("physicalrailways.suspensionDynamic") || age<2400?"unloaded_rebuilt"
+        : age<2410?"coasting":"braking";
   }
 
   private static void sampleIdentities(ServerLevel level) {
