@@ -18,6 +18,19 @@ public final class SuspensionCheck {
     }
     if (!(PitchSuspension.LIMIT > 0 && PitchSuspension.LIMIT < Math.PI / 4))
       throw new AssertionError("pitch experiment lacks a small finite limit");
+    // Remove and restore supports without multiplying the per-carrier torque budget.
+    for (int configured = 2; configured <= 8; configured++) {
+      for (int ready = 1; ready < configured; ready++) {
+        if (!PitchSuspension.degraded(configured, ready)
+            || Math.abs(PitchSuspension.damping(configured, ready) * ready - 80) > 1e-10
+            || Math.abs(PitchSuspension.maxTorque(configured, ready) * ready - 1000) > 1e-10)
+          throw new AssertionError("missing-support pitch brake budget");
+      }
+      if (PitchSuspension.degraded(configured, configured)
+          || PitchSuspension.damping(configured, configured) != PitchSuspension.damping(configured)
+          || PitchSuspension.maxTorque(configured, configured) != PitchSuspension.maxTorque(configured))
+        throw new AssertionError("restored supports retain emergency pitch parameters");
+    }
     for (double upper : new double[] {20, 92, 236}) {
       double lower = 80;
       double mobility = SuspensionProfile.translationalMobility(upper, lower);

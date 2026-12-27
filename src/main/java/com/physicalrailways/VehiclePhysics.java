@@ -40,6 +40,7 @@ public final class VehiclePhysics {
     final DerailmentModel.Exposure exposure = new DerailmentModel.Exposure();
     double mass, tractionMass, commandedForce, speed, curveRisk, lateralSpeed, electricWatts;
     double suspensionDisplacement, suspensionRate, suspensionForce;
+    boolean pitchSupportDegraded;
     long lastSeen, nextLog, nextHoldLog, derailGraceUntil;
     boolean detached, reverseTravel, trainPowered, electricEquipped;
     int supports = 1;
@@ -562,12 +563,26 @@ public final class VehiclePhysics {
     if (units == null || units.isEmpty()) return;
     var pipe = physics.getPipeline();
     BodyGuard.beginStep(level.getGameTime());
+    var readySupports = new HashMap<UUID, Integer>();
+    for (var unit : units.values())
+      if (unit.ready(level.getGameTime()))
+        readySupports.merge(unit.carrier.getUniqueId(), 1, Integer::sum);
     // Suspension still acts when derailed or braking: those states do not weld the bodies.
     for (var unit : units.values()) {
       if (!unit.mount.verticalSuspensionBench || !unit.ready(level.getGameTime())) continue;
       try {
-        if (unit.pivot != null && unit.pivot.isValid() && BodyGuard.readable(physics, unit))
+        if (unit.pivot != null && unit.pivot.isValid() && BodyGuard.readable(physics, unit)) {
           VerticalSuspension.step(physics, unit, dt);
+          if (unit.mount.pitchSuspensionBench) {
+            int ready = readySupports.get(unit.carrier.getUniqueId());
+            unit.pitchSupportDegraded = PitchSuspension.degraded(unit.supports, ready);
+            // Do not rebuild or capture a new rest angle while tilted. A zero-stiffness
+            // velocity motor dissipates motion and automatically restores normal damping.
+            unit.pivot.setMotor(ConstraintJointAxis.ANGULAR_X, 0, 0,
+                PitchSuspension.damping(unit.supports, ready), true,
+                PitchSuspension.maxTorque(unit.supports, ready));
+          } else unit.pitchSupportDegraded = false;
+        }
       } catch (RuntimeException error) {
         TrainFaults.fail(level, unit, "vertical_suspension", error);
       }

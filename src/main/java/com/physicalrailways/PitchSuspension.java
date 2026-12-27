@@ -14,4 +14,21 @@ final class PitchSuspension {
     if (supports < 1) throw new IllegalArgumentException("No pitch supports");
     return 1000.0 / supports;
   }
+
+  /** Missing supports remove the distributed springs' restoring moment. Brake rotation only. */
+  static boolean degraded(int configuredSupports, int readySupports) {
+    if (configuredSupports < 1 || readySupports < 1)
+      throw new IllegalArgumentException("No pitch supports");
+    return readySupports < configuredSupports;
+  }
+
+  static double damping(int configuredSupports, int readySupports) {
+    return degraded(configuredSupports, readySupports)
+        ? 80.0 / readySupports : damping(configuredSupports);
+  }
+
+  static double maxTorque(int configuredSupports, int readySupports) {
+    return degraded(configuredSupports, readySupports)
+        ? maxTorque(readySupports) : maxTorque(configuredSupports);
+  }
 }

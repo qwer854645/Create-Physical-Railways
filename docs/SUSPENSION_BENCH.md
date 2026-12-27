@@ -394,3 +394,13 @@ Mechanics-26 已完成：完整离线 build/夹具编译通过，BENCH_UNLOAD_DO
 - 缺架期间首架 supports 字段仍为 2。代码核对发现 VehiclePhysics.update 在 blocked 时跳过支承计数更新/关节重建，因此这是原双支点关节配置保留，不代表仍有两个活支点。该值也不能解释为已经完成单支点重新分摊测试；此轮不修改生产策略，更不能直接在偏转状态改回硬锁。
 
 原始备份 mechanics26-suspension-lifecycle.csv、mechanics26-suspension-reload-identities.csv、mechanics26-suspension-reload-pitch.csv、mechanics26-suspension-reload-dual.csv、mechanics26-suspension-reload-substeps.csv 和 mechanics26-summary.json。结论：显式卸载/恢复生命周期通过，但缺架瞬态运动明显，机械稳定性验收仍阻断。下一步先为缺支承时的关节/力预算策略设计对照，保留当前测量基线；有动力中断、自然区块加载、连续竖曲线仍未验证。
+
+## 缺支承俯仰阻尼候选（尚未客户端验收）
+
+在每个物理子步按同 carrier 的 Unit.ready 统计实际就绪支点，与关节配置的 supports 比较。仅已启用垂向及俯仰实验、句柄有效且可读取的支点应用：实际数量少于配置数量时，将俯仰零刚度速度马达的总阻尼从 8 临时提高到 80，按实际就绪支点分摊；总最大力矩仍为 1000，也按就绪支点分摊。恢复完整支点后每子步自动恢复原参数，不依赖故障 hold 解除。
+
+不重建关节、不捕获偏转角为新零点、不修改角限位或垂向刚度/行程，也不修改 supports 字段和原 yaw 行为。正常制动、普通故障但支点齐全时不启用加阻尼。就绪判断含时间戳，因此暂时未就绪但物理体还存在的支点也会触发此策略；这不是原生支点数量的精确测量。所有支点都不可读时无法提供关节制动。
+
+80 是待校准候选值，不是已经证明稳定的默认值；阻尼只能耗散转动，不能代替缺失支点的静态承载力矩，不能据此宣称消除限位接触、垂向下落或全部恢复扰动。测试夹具新增 pitchSupportDegraded 逐子步输出，恢复截止点要求双方均退出应急参数；纯模型检查覆盖支点减少/恢复及力矩预算。下一次客户端应与 Mechanics-26 基线比较缺架峰值、恢复运动、行程和漂移，再检查完整双支点正常加载。当前先完成离线构建，不以构建通过代替物理验收。
+
+候选改动离线验证已完成：build 与 compileSuspensionValidationJava 均通过（support-brake27-build.log，1m7s），SuspensionCheck 包含支点减少/恢复和力矩预算断言，diff --check 通过。本轮未启动客户端，没有新的原生求解器运动数据；Mechanics-26 的峰值仍是修改前基线，不能作为新阻尼策略的效果证明。

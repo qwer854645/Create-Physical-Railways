@@ -72,7 +72,7 @@ public final class SuspensionClientFixture {
   private static final List<String> pitchRows = new ArrayList<>(List.of(
       "tick,substep,phase,bogieId,pitchEnabled,relativePitchRadians,relativePitchRate"));
   private static final List<String> lifecycleRows = new ArrayList<>(List.of(
-      "tick,substep,secondaryPresent,blocked,primarySupports,primaryPivotValid,primaryDisplacement,carrierSpeed,carrierAngularSpeed,primaryDetached"));
+      "tick,substep,secondaryPresent,blocked,primarySupports,primaryPivotValid,primaryDisplacement,carrierSpeed,carrierAngularSpeed,primaryDetached,pitchSupportDegraded"));
   private static int absentSubsteps;
 
   @net.neoforged.bus.api.SubscribeEvent
@@ -104,10 +104,11 @@ public final class SuspensionClientFixture {
         if (!Double.isFinite(q) || !Double.isFinite(speed) || !Double.isFinite(angularSpeed))
           throw new IllegalStateException("Nonfinite remaining-support mechanics");
         if (second != null && !secondaryPresent) absentSubsteps++;
-        lifecycleRows.add(String.format(Locale.ROOT,"%d,%d,%s,%s,%d,%s,%.9f,%.9f,%.9f,%s",
+        lifecycleRows.add(String.format(Locale.ROOT,"%d,%d,%s,%s,%d,%s,%.9f,%.9f,%.9f,%s,%s",
             age,substep-1,secondaryPresent,
             TrainFaults.blocked((ServerLevel)system.getLevel(),unit.carrier.getUniqueId()),
-            unit.supports,unit.pivot != null && unit.pivot.isValid(),q,speed,angularSpeed,unit.detached));
+            unit.supports,unit.pivot != null && unit.pivot.isValid(),q,speed,angularSpeed,unit.detached,
+            unit.pitchSupportDegraded));
       }
       for (var target : secondaryPresent ? List.of(unit,second) : List.of(unit)) {
         var upperPose = pipe.readPose(target.carrier,new Pose3d());
@@ -437,7 +438,8 @@ public final class SuspensionClientFixture {
       }
       if (age == 400) {
         if (second.bogie.isRemoved() || TrainFaults.blocked(level,unit.carrier.getUniqueId())
-            || !second.mount.pitchSuspensionBench || absentSubsteps == 0)
+            || !second.mount.pitchSuspensionBench || absentSubsteps == 0
+            || unit.pitchSupportDegraded || second.pitchSupportDegraded)
           throw new IllegalStateException("Support lifecycle did not recover before deadline");
         org.slf4j.LoggerFactory.getLogger("SuspensionBench").info(
             "BENCH_UNLOAD_DONE uuid={} recovered=true absentSubsteps={}",second.bogie.getUniqueId(),absentSubsteps);
