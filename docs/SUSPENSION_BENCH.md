@@ -430,3 +430,11 @@ Mechanics-26 已完成：完整离线 build/夹具编译通过，BENCH_UNLOAD_DO
 夹具逐子步增加 pitchRecoveryBlend，恢复完成要求双方 blend=0；模型检查覆盖不同子步下的渐入/渐退与预算，接线检查要求每子步更新 stiffness/damping/blend。下一次统一客户端对比 Support-brake-27 的 5.01432°/.98747 格每秒基线，并检查恢复速度、限位和高度变化。当前尚无此候选的客户端数据，实验默认关闭。
 
 Recovery-28 离线验证完成：recovery28-build.log 显示 BUILD SUCCESSFUL（58s），SuspensionCheck、TrainRuntimeCheck 的 426 项接线检查、compileSuspensionValidationJava 均通过，diff --check 通过。未运行此候选的客户端；这些检查只确认模型与调用接线，不证明临时回正的实际效果或原生求解稳定性。
+
+Recovery-28 客户端已在用户明确授权后完成：BENCH_UNLOAD_DONE recovered=true absentSubsteps=22 degradedAbsentSubsteps=20 recoveredNormalSubsteps=100，BENCH_RELOAD_DONE samples=184，自动保存退出，任务 BUILD SUCCESSFUL（59s）。卸载前混合量为 0，缺架窗口 .25..1，恢复窗口 .85..0，末段完全退出断言通过；首架关节持续有效，记录 detached=false。
+
+- 缺架车体最高线速度 .899825059 格/秒、角速度 .323230505 rad/s，相对 Support-brake-27 的 .987466869/.354194909 约降低 8.9%/8.7%。首架位移峰值 .024810483 格，与前轮 .024755019 接近。
+- 首架相对俯仰峰值 5.05262224°，高于前轮 5.01432019°，仍到达并略超 ±5° 限位。因此临时回正未达到避免限位附近运动的目标，不能因速度略降判定机械稳定性改善通过。
+- 恢复后最高车体线速度 .729857982 格/秒、角速度 .271424830 rad/s，较前轮 .763775147/.286079198 略降；第二架记录最大俯仰 2.39421547°。末段两端位移 .00862246964/.00733400120，相对本轮卸载前变化 -.00048834404/-.00056179132 格，残余高度变化仍存在。末段平均俯仰约 .01217744/.01217472°。
+
+原始归档 recovery28-suspension-lifecycle.csv、recovery28-suspension-reload-identities.csv、recovery28-suspension-reload-pitch.csv、recovery28-suspension-reload-dual.csv、recovery28-suspension-reload-substeps.csv、recovery28-summary.json，日志 recovery28-client.log。本轮是单次实验，不能把细小差异当成跨车辆统计结论；当前候选仍默认关闭且未获机械验收，不升级为正式参数。下一步应核对原生角马达有效惯量/力矩饱和及支点丢失后的力矩需求，先区分模型/接线与能力上限，再决定策略，避免只增大回正系数重复调参。
