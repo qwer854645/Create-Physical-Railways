@@ -172,6 +172,13 @@ public final class TrainRuntimeCheck {
     for (var instruction : suspension.instructions)
       if (instruction instanceof MethodInsnNode call && call.name.equals("getInverseNormalMass")) normalMassReads++;
     check(normalMassReads == 2, "both spring anchors include angular effective mass terms");
+    var suspensionStepCalls = calls("VehiclePhysics", "stepVehicle");
+    check(suspensionStepCalls.contains("PitchSuspension.degraded")
+            && suspensionStepCalls.contains("PitchSuspension.damping")
+            && suspensionStepCalls.contains("PitchSuspension.maxTorque"),
+        "physics substeps update degraded pitch motor parameters and recovery");
+    check(!suspensionStepCalls.contains("VehiclePhysics.connectPivot"),
+        "degraded pitch response does not reconstruct a tilted pivot during physics");
     var poseWorld = code("VehiclePhysics").methods.stream()
         .filter(m -> m.name.equals("world") && m.desc.contains("Pose3d;"))
         .findFirst().orElseThrow();

@@ -74,6 +74,7 @@ public final class SuspensionClientFixture {
   private static final List<String> lifecycleRows = new ArrayList<>(List.of(
       "tick,substep,secondaryPresent,blocked,primarySupports,primaryPivotValid,primaryDisplacement,carrierSpeed,carrierAngularSpeed,primaryDetached,pitchSupportDegraded"));
   private static int absentSubsteps;
+  private static int degradedAbsentSubsteps, recoveredNormalSubsteps;
 
   @net.neoforged.bus.api.SubscribeEvent
   public static void postPhysics(dev.ryanhcode.sable.neoforge.event.ForgeSablePostPhysicsTickEvent event) {
@@ -103,7 +104,14 @@ public final class SuspensionClientFixture {
         double angularSpeed = pipe.getAngularVelocity(unit.carrier,new Vector3d()).length();
         if (!Double.isFinite(q) || !Double.isFinite(speed) || !Double.isFinite(angularSpeed))
           throw new IllegalStateException("Nonfinite remaining-support mechanics");
-        if (second != null && !secondaryPresent) absentSubsteps++;
+        if (second != null && !secondaryPresent) {
+          absentSubsteps++;
+          if (unit.pitchSupportDegraded) degradedAbsentSubsteps++;
+        }
+        if (age < 180 && unit.pitchSupportDegraded)
+          throw new IllegalStateException("Complete dual support unexpectedly uses emergency pitch damping");
+        if (age >= 350 && secondaryPresent && !unit.pitchSupportDegraded
+            && !second.pitchSupportDegraded) recoveredNormalSubsteps++;
         lifecycleRows.add(String.format(Locale.ROOT,"%d,%d,%s,%s,%d,%s,%.9f,%.9f,%.9f,%s,%s",
             age,substep-1,secondaryPresent,
             TrainFaults.blocked((ServerLevel)system.getLevel(),unit.carrier.getUniqueId()),
@@ -420,6 +428,8 @@ public final class SuspensionClientFixture {
     if (Boolean.getBoolean("physicalrailways.suspensionUnloadProbe") && unit != null) {
       var container = dev.ryanhcode.sable.api.sublevel.SubLevelContainer.getContainer(level);
       if (age == 180) {
+        if (second == null || !unit.mount.pitchSuspensionBench || !second.mount.pitchSuspensionBench)
+          throw new IllegalStateException("Unload probe requires two restored pitch supports");
         unloadedSupport = dev.ryanhcode.sable.sublevel.storage.serialization.SubLevelSerializer
             .toData(second.bogie,List.of());
         container.removeSubLevel(second.bogie,
@@ -439,10 +449,12 @@ public final class SuspensionClientFixture {
       if (age == 400) {
         if (second.bogie.isRemoved() || TrainFaults.blocked(level,unit.carrier.getUniqueId())
             || !second.mount.pitchSuspensionBench || absentSubsteps == 0
-            || unit.pitchSupportDegraded || second.pitchSupportDegraded)
+            || unit.pitchSupportDegraded || second.pitchSupportDegraded
+            || degradedAbsentSubsteps == 0 || recoveredNormalSubsteps == 0)
           throw new IllegalStateException("Support lifecycle did not recover before deadline");
         org.slf4j.LoggerFactory.getLogger("SuspensionBench").info(
-            "BENCH_UNLOAD_DONE uuid={} recovered=true absentSubsteps={}",second.bogie.getUniqueId(),absentSubsteps);
+            "BENCH_UNLOAD_DONE uuid={} recovered=true absentSubsteps={} degradedAbsentSubsteps={} recoveredNormalSubsteps={}",
+            second.bogie.getUniqueId(),absentSubsteps,degradedAbsentSubsteps,recoveredNormalSubsteps);
       }
       if (second.bogie.isRemoved() || TrainFaults.blocked(level,unit.carrier.getUniqueId())) {
         Files.write(Path.of("suspension-lifecycle-progress.csv"),lifecycleRows);

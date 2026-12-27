@@ -404,3 +404,7 @@ Mechanics-26 已完成：完整离线 build/夹具编译通过，BENCH_UNLOAD_DO
 80 是待校准候选值，不是已经证明稳定的默认值；阻尼只能耗散转动，不能代替缺失支点的静态承载力矩，不能据此宣称消除限位接触、垂向下落或全部恢复扰动。测试夹具新增 pitchSupportDegraded 逐子步输出，恢复截止点要求双方均退出应急参数；纯模型检查覆盖支点减少/恢复及力矩预算。下一次客户端应与 Mechanics-26 基线比较缺架峰值、恢复运动、行程和漂移，再检查完整双支点正常加载。当前先完成离线构建，不以构建通过代替物理验收。
 
 候选改动离线验证已完成：build 与 compileSuspensionValidationJava 均通过（support-brake27-build.log，1m7s），SuspensionCheck 包含支点减少/恢复和力矩预算断言，diff --check 通过。本轮未启动客户端，没有新的原生求解器运动数据；Mechanics-26 的峰值仍是修改前基线，不能作为新阻尼策略的效果证明。
+
+后续统一验收入口已加强：Unload probe 要求已恢复两个俯仰支点；卸载前完整双架阶段不允许应急标记，缺架窗口必须实际采到应急状态，恢复末段必须采到双方退出应急状态。完成日志增加 degradedAbsentSubsteps/recoveredNormalSubsteps，避免仅凭最终恢复而漏验应急路径。离线 TrainRuntimeCheck 同时检查物理子步调用缺支点参数策略，且不在子步重建 pivot。上述接线检查不能证明阻尼值足够，也不能替代客户端峰值对照。
+
+统一验收入口的离线回归通过：support-brake27-wiring-build.log 显示 BUILD SUCCESSFUL（58s），TrainRuntimeCheck 的 426 项接线检查、SuspensionCheck 与 compileSuspensionValidationJava 均通过。没有启动客户端，缺架峰值改善仍待实测。
