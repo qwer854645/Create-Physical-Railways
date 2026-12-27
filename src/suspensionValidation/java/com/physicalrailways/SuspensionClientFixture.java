@@ -31,6 +31,12 @@ public final class SuspensionClientFixture {
   private static final Map<BlockPos, net.minecraft.world.level.block.state.BlockState> loadBaseline = new HashMap<>();
   private static final List<String> dualRows = new ArrayList<>(List.of(
       "tick,phase,mass,supports,primaryDisplacement,secondaryDisplacement,verticalSpeed,detached"));
+  private static final List<String> identityRows = new ArrayList<>(List.of(
+      "tick,phase,bogieId,mountPosition,carrierId,displacement,worldX,worldY,worldZ,speed,detached"));
+
+  private static int finishTick() {
+    return Boolean.getBoolean("physicalrailways.suspensionDynamic") ? 2800 : 2400;
+  }
   private static final List<String> physicsRows = new ArrayList<>(List.of(
       "tick,substep,dt,phase,mass,displacement,relativeAnchorSpeed,carrierVerticalSpeed,bogieVerticalSpeed"));
   private static final List<String> jointRows = new ArrayList<>(List.of(
@@ -91,14 +97,14 @@ public final class SuspensionClientFixture {
         return;
       }
       if (age == 20) {
-        for (int x = -1; x <= 1; x++) for (int z = -2; z <= 2; z++)
+        for (int x = -1; x <= 1; x++) for (int z = -3; z <= 3; z++)
           level.setChunkForced(x,z,true);
-        for (int x = -3; x <= 3; x++) for (int z = -12; z <= 12; z++) {
+        for (int x = -3; x <= 3; x++) for (int z = -40; z <= 40; z++) {
           level.setBlock(new BlockPos(x, 99, z), Blocks.STONE.defaultBlockState(), 3);
           for (int y = 100; y <= 108; y++)
             level.setBlock(new BlockPos(x,y,z), Blocks.AIR.defaultBlockState(),3);
         }
-        for (int z = -12; z <= 12; z++) level.setBlock(new BlockPos(0,100,z),
+        for (int z = -40; z <= 40; z++) level.setBlock(new BlockPos(0,100,z),
             AllBlocks.TRACK.getDefaultState().setValue(TrackBlock.SHAPE, TrackShape.ZO),3);
         for (var player : event.getServer().getPlayerList().getPlayers()) {
           player.setGameMode(GameType.SPECTATOR);
@@ -158,7 +164,35 @@ public final class SuspensionClientFixture {
         org.slf4j.LoggerFactory.getLogger("SuspensionBench").info(
             "BENCH_LOAD age={} layers={} mass={}", age,layers,unit.carrier.getMassTracker().getMass());
       }
-      if (unit != null && age >= 120 && age % 2 == 0) sample(level);
+      if (Boolean.getBoolean("physicalrailways.suspensionDynamic") && age == 2400) {
+        var pipe = SubLevelPhysicsSystem.get(level).getPipeline();
+        var targets = second == null ? List.of(unit) : List.of(unit, second);
+        var tangent = new Vector3d(unit.samples[0].tangent());
+        var bodies = new HashSet<dev.ryanhcode.sable.sublevel.ServerSubLevel>();
+        bodies.add(unit.carrier);
+        for (var target : targets) {
+          target.mount.braking = false;
+          target.mount.setChanged();
+          bodies.add(target.bogie);
+        }
+        for (var body : bodies) {
+          var pose = pipe.readPose(body,new Pose3d());
+          var impulse = new Vector3d(tangent).mul(body.getMassTracker().getMass() * 2)
+              .rotate(new org.joml.Quaterniond(pose.orientation()).conjugate());
+          pipe.applyImpulse(body,body.getMassTracker().getCenterOfMass(),impulse);
+        }
+        org.slf4j.LoggerFactory.getLogger("SuspensionBench").info("BENCH_COAST age=2400 commandedDeltaSpeed=2");
+      }
+      if (Boolean.getBoolean("physicalrailways.suspensionDynamic") && age == 2410) {
+        var pipe = SubLevelPhysicsSystem.get(level).getPipeline();
+        double speed = pipe.getLinearVelocity(unit.bogie,new Vector3d()).length();
+        if (speed < .25) throw new IllegalStateException("Braking trial already stopped before brake");
+        unit.mount.braking = true;
+        unit.mount.setChanged();
+        if (second != null) { second.mount.braking = true; second.mount.setChanged(); }
+        org.slf4j.LoggerFactory.getLogger("SuspensionBench").info("BENCH_BRAKE age=2410 speed={}",speed);
+      }
+      if (unit != null && age >= 120 && age % 2 == 0) { sample(level); sampleIdentities(level); }
       if (second != null && age >= 180 && age % 2 == 0) {
         if (unit.carrier != second.carrier || unit.supports != 2 || second.supports != 2)
           throw new IllegalStateException("Dual bench lost shared carrier or support count");
@@ -173,10 +207,11 @@ public final class SuspensionClientFixture {
       if (unit != null && age >= 120 && age % 20 == 0) {
         Files.write(Path.of("suspension-bench-progress.csv"), rows);
         Files.write(Path.of("suspension-substeps-progress.csv"),physicsRows);
+        Files.write(Path.of("suspension-identities-progress.csv"),identityRows);
         if (second != null) Files.write(Path.of("suspension-joints-progress.csv"),jointRows);
         if (second != null) Files.write(Path.of("suspension-dual-progress.csv"),dualRows);
         Files.writeString(Path.of("suspension-bench-status.txt"),
-            "IN_PROGRESS tick=" + age + " / 2400; observe only; do not drag or pause\n");
+            "IN_PROGRESS tick=" + age + " / " + finishTick() + "; observe only; do not drag or pause\n");
       }
       if (age == 800 || age == 2200) {
         // Same-session joint reconstruction only, not a substitute for world reload.
@@ -186,16 +221,17 @@ public final class SuspensionClientFixture {
         enable();
         org.slf4j.LoggerFactory.getLogger("SuspensionBench").info("BENCH_REBUILD age={} profile roundtrip and original anchors",age);
       }
-      if (age == 2400) {
+      if (age == finishTick()) {
         var path=Path.of("suspension-bench.csv");
         Files.write(path,rows);
         Files.write(Path.of("suspension-substeps.csv"),physicsRows);
+        Files.write(Path.of("suspension-identities.csv"),identityRows);
         if (second != null) Files.write(Path.of("suspension-joints.csv"),jointRows);
         if (second != null) Files.write(Path.of("suspension-dual.csv"),dualRows);
         event.getServer().saveEverything(false,true,true);
         done=true;
         Files.writeString(Path.of("suspension-bench-status.txt"),
-            "COMPLETE tick=2400; automated sampling finished; manual test not started\n");
+            "COMPLETE tick=" + age + "; automated sampling finished; manual test not started\n");
         org.slf4j.LoggerFactory.getLogger("SuspensionBench").info("BENCH_DONE samples={} file={}",rows.size()-1,path.toAbsolutePath());
         net.minecraft.client.Minecraft.getInstance().execute(
             () -> net.minecraft.client.Minecraft.getInstance().stop());
@@ -272,7 +308,7 @@ public final class SuspensionClientFixture {
       }
       if (age >= 400 && unit == null) throw new IllegalStateException("Saved suspension did not restore");
     }
-    if (unit != null && age % 2 == 0) sample(level);
+    if (unit != null && age % 2 == 0) { sample(level); sampleIdentities(level); }
     if (second != null && age % 2 == 0) {
       if (unit.carrier != second.carrier || unit.supports != 2 || second.supports != 2
           || !second.mount.suspensionProfile.equals(unit.mount.suspensionProfile))
@@ -289,6 +325,7 @@ public final class SuspensionClientFixture {
         throw new IllegalStateException("Saved design did not restore exactly");
       Files.write(Path.of("suspension-reload.csv"), rows);
       Files.write(Path.of("suspension-reload-substeps.csv"), physicsRows);
+      Files.write(Path.of("suspension-reload-identities.csv"),identityRows);
       if (second != null) Files.write(Path.of("suspension-reload-dual.csv"),dualRows);
       level.getServer().saveEverything(false, true, true);
       done = true;
@@ -317,6 +354,17 @@ public final class SuspensionClientFixture {
         : age<180?"rigid":age<380?"settle":age<580?"disturbance":age<800?"loaded"
         : age<1000?"rebuilt":age<1200?"medium_load":age<1400?"heavy_load"
         : age<1600?"unloaded":age<1800?"medium_repeat":age<2000?"heavy_repeat"
-        : age<2200?"unloaded_repeat":"unloaded_rebuilt";
+        : age<2200?"unloaded_repeat":age<2400?"unloaded_rebuilt":age<2410?"coasting":"braking";
+  }
+
+  private static void sampleIdentities(ServerLevel level) {
+    var pipe = SubLevelPhysicsSystem.get(level).getPipeline();
+    for (var target : second == null ? List.of(unit) : List.of(unit,second)) {
+      var position = VehiclePhysics.world(target.bogie,target.localCenter);
+      identityRows.add(String.format(Locale.ROOT,"%d,%s,%s,%d,%s,%.9f,%.9f,%.9f,%.9f,%.9f,%s",
+          age,phase(),target.bogie.getUniqueId(),target.mount.getBlockPos().asLong(),
+          target.carrier.getUniqueId(),displacement(target),position.x,position.y,position.z,
+          pipe.getLinearVelocity(target.bogie,new Vector3d()).length(),target.detached));
+    }
   }
 }
