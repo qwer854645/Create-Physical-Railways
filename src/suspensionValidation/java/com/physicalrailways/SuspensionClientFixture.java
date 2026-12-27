@@ -24,6 +24,32 @@ public final class SuspensionClientFixture {
   private static int age;
   private static VehiclePhysics.Unit unit;
   private static boolean failed, done;
+  private static int readinessHolds;
+
+  @net.neoforged.bus.api.SubscribeEvent(priority = net.neoforged.bus.api.EventPriority.LOWEST)
+  public static void readinessProbe(net.neoforged.neoforge.event.tick.LevelTickEvent.Pre event) {
+    if (!Boolean.getBoolean("physicalrailways.suspensionReadinessProbe")
+        || failed || done || second == null || event.getLevel() != unit.carrier.getLevel()
+        || age < 180 || age >= 200) return;
+    var level = (ServerLevel) event.getLevel();
+    try {
+      // Control/readiness fault injection only: bodies and mechanical joints remain alive.
+      // Production initialization refreshes this timestamp next tick before this late probe.
+      second.lastSeen = level.getGameTime() - 3;
+      var snapshot = TrainConsists.refresh(level, VehiclePhysics.cargoUnits(level));
+      TrainFaults.begin(level, snapshot);
+      if (!TrainFaults.blocked(level,unit.carrier.getUniqueId())
+          || VehicleTraction.requestedSpeed(unit) != 0
+          || VehicleTraction.requestedSpeed(second) != 0)
+        throw new IllegalStateException("Readiness probe did not hold both traction requests");
+      readinessHolds++;
+    } catch (Exception error) {
+      failed = true;
+      org.slf4j.LoggerFactory.getLogger("SuspensionBench").error("BENCH_READINESS_FAILED",error);
+      net.minecraft.client.Minecraft.getInstance().execute(
+          () -> net.minecraft.client.Minecraft.getInstance().stop());
+    }
+  }
   private static final List<String> rows = new ArrayList<>(List.of(
       "tick,phase,carrierMass,displacement,relativeSpeed,designForceDemand,verticalVelocity,detached"));
   private static long substep;
@@ -389,6 +415,13 @@ public final class SuspensionClientFixture {
     }
     if (age % 20 == 0) Files.write(Path.of("suspension-reload-progress.csv"), rows);
     if (age == 400) {
+      if (Boolean.getBoolean("physicalrailways.suspensionReadinessProbe")) {
+        if (readinessHolds == 0 || TrainFaults.blocked(level,unit.carrier.getUniqueId())
+            || !unit.mount.pitchSuspensionBench || !second.mount.pitchSuspensionBench)
+          throw new IllegalStateException("Readiness hold failed to recover without changing pitch mode");
+        org.slf4j.LoggerFactory.getLogger("SuspensionBench").info(
+            "BENCH_READINESS_DONE heldTicks={} recovered=true mechanicalRemoval=false",readinessHolds);
+      }
       if (unit == null || !unit.mount.suspensionProfile.equals(SuspensionProfile.BENCH))
         throw new IllegalStateException("Saved design did not restore exactly");
       Files.write(Path.of("suspension-reload.csv"), rows);

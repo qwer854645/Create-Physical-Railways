@@ -349,3 +349,17 @@ Pitch-23 真实退出重进已完成 199 条主采样，BENCH_RELOAD_DONE 后自
 - 数据备份 pitch23-suspension-reload-identities.csv、pitch23-suspension-reload-pitch.csv、pitch23-suspension-reload-dual.csv 与 pitch23-reload-summary.json，均在外部试验目录。完整离线 build 和测试源集编译通过。
 
 当前下一阻断项仍是缺支点/晚加载时的机械支承与牵引保持，以及连续竖曲线过渡；本次恢复证据不替代这些场景，也不改变实验默认关闭状态。
+
+## Readiness-24：可逆就绪故障注入
+
+开发参数 -PsuspensionReadinessProbe 与 Pitch-23 的 resume 同用。在 LevelTickEvent.Pre 的 LOWEST 回调中将第二架 lastSeen 临时设为当前 tick-3，刷新编组快照并调用既有 TrainFaults.begin，持续 20 tick 后停止注入；生产初始化随后正常刷新该时间戳。所有真实物理体、关节、安装座和配对均保留。
+
+断言控制层对同车体报 blocked、双方 requestedSpeed=0，tick=400 检查 hold 已解除且俯仰标记未被硬切。该台架没有动力需求，requestedSpeed=0 只是查询路径断言，不是实际有动力牵引被阻断的独立证明。本注入也不移除机械支承，不代表真实区块晚加载、物理句柄移除或掉架安全性；后续仍需要这些独立场景。
+
+完整结果以 BENCH_READINESS_DONE 与 BENCH_RELOAD_DONE 为准；未返回前不宣称通过。本轮只改开发测试源集/参数，不改生产故障或悬挂算法。
+
+Readiness-24 已完成：BENCH_READINESS_DONE heldTicks=20 recovered=true mechanicalRemoval=false，随后 BENCH_RELOAD_DONE samples=199 并自动保存退出。所有注入回调均通过 blocked 与双方 requestedSpeed=0 断言，停止注入后 tick=400 的解除保持/俯仰模式断言通过。
+
+身份对齐的末段位移 .009110809/.007895798 格，与前次 Pitch-23 重进结果接近；逐端记录最高速度约 .000438/.000442 格/秒，全程 detached=false。原始数据备份 readiness24-suspension-reload-identities.csv、readiness24-suspension-reload-pitch.csv、readiness24-suspension-reload-dual.csv 与 readiness24-summary.json。完整离线 build/夹具编译通过。
+
+结论仍限于无动力、物理支承保留的就绪故障注入恢复。它不验证真正卸载/句柄丢失、机械掉架、有效牵引需求被中断或单支点角稳定。下一步应设计真实支承生命周期测试及连续竖曲线场景，不能用本钩子重复次数代替这些验收。
