@@ -408,3 +408,15 @@ Mechanics-26 已完成：完整离线 build/夹具编译通过，BENCH_UNLOAD_DO
 后续统一验收入口已加强：Unload probe 要求已恢复两个俯仰支点；卸载前完整双架阶段不允许应急标记，缺架窗口必须实际采到应急状态，恢复末段必须采到双方退出应急状态。完成日志增加 degradedAbsentSubsteps/recoveredNormalSubsteps，避免仅凭最终恢复而漏验应急路径。离线 TrainRuntimeCheck 同时检查物理子步调用缺支点参数策略，且不在子步重建 pivot。上述接线检查不能证明阻尼值足够，也不能替代客户端峰值对照。
 
 统一验收入口的离线回归通过：support-brake27-wiring-build.log 显示 BUILD SUCCESSFUL（58s），TrainRuntimeCheck 的 426 项接线检查、SuspensionCheck 与 compileSuspensionValidationJava 均通过。没有启动客户端，缺架峰值改善仍待实测。
+
+## Support-brake-27：缺支点增强俯仰阻尼实测
+
+用户授权启动客户端后，同一独立 Pitch-23 存档完成显式卸载/恢复。BENCH_UNLOAD_DONE recovered=true absentSubsteps=22 degradedAbsentSubsteps=20 recoveredNormalSubsteps=100，BENCH_RELOAD_DONE samples=184，自动保存退出，运行任务成功。完整双架卸载前 120 个采样均未进入应急状态；恢复末段双方退出应急状态的断言通过。
+
+- 缺架窗口 22 个子步的 blocked、首架 pivotValid 全为 true，primaryDetached 全为 false。20 个子步记录应急阻尼；另 2 个在 tick=190，夹具仍持已移除的旧 second 引用，而生产就绪统计已退出应急，不能将 secondaryPresent 当成容器/新句柄的同步真值。
+- 相对 Mechanics-26 基线，缺架车体最高线速度从 1.465578354 降至 .987466869 格/秒（约降低 32.6%），最高角速度从 .527509034 降至 .354194909 rad/s（约降低 32.9%）。首架行程峰值从 .027597129 降至 .024755019 格。
+- 首架最高相对俯仰从 5.05976433° 降至 5.01432019°，仍接近并略超 5° 限位。阻尼降低了速度峰值，没有消除失去支承后的限位接触，缺架机械稳定验收仍未通过。
+- 恢复后 tick>=191 车体最高线速度 .763775147 格/秒、角速度 .286079198 rad/s，接近原基线 .772063464/.287064582，不能宣称恢复瞬态明显改善。第二架重获句柄后最大相对俯仰约 2.48517°。
+- 末段两端位移 .00863009136/.00734163960 格，相对本轮卸载前分别变化 -.00048072288/-.00055415220 格；末段平均俯仰约 .01217965/.01217477°，记录均未脱轨。残余高度变化仍存在。
+
+原始文件归档 support-brake27-suspension-lifecycle.csv、support-brake27-suspension-reload-identities.csv、support-brake27-suspension-reload-pitch.csv、support-brake27-suspension-reload-dual.csv、support-brake27-suspension-reload-substeps.csv 与 support-brake27-summary.json，日志 support-brake27-client.log。此为单次前后对照，复用存档但卸载前位移与基线接近；不将约三成改善视为跨车辆保证。结论：应急参数进入/退出路径与速度抑制效果得到本场景支持，缺失支点的静态力矩、限位附近运动及恢复扰动仍需处理，不通过继续加阻尼就宣称解决。本轮不改生产参数。
