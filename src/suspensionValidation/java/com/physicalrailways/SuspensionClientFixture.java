@@ -70,7 +70,7 @@ public final class SuspensionClientFixture {
   private static final List<String> jointRows = new ArrayList<>(List.of(
       "tick,substep,dt,phase,centered,mass,comLocalX,comLocalY,comLocalZ,angularX,angularY,angularZ,primaryDisplacement,secondaryDisplacement,primaryJointImpulseY,secondaryJointImpulseY,primaryAngularImpulseX,primaryAngularImpulseZ,secondaryAngularImpulseX,secondaryAngularImpulseZ"));
   private static final List<String> pitchRows = new ArrayList<>(List.of(
-      "tick,substep,phase,bogieId,pitchEnabled,relativePitchRadians,relativePitchRate"));
+      "tick,substep,phase,bogieId,pitchEnabled,relativePitchRadians,relativePitchRate,angularMobility,carrierGravityTorquePerGravity,configuredMaxTorque,recoveryStiffness,recoveryDamping"));
   private static final List<String> lifecycleRows = new ArrayList<>(List.of(
       "tick,substep,secondaryPresent,blocked,primarySupports,primaryPivotValid,primaryDisplacement,carrierSpeed,carrierAngularSpeed,primaryDetached,pitchSupportDegraded,pitchRecoveryBlend"));
   private static int absentSubsteps;
@@ -130,8 +130,25 @@ public final class SuspensionClientFixture {
         var relativeAngular = pipe.getAngularVelocity(target.bogie,new Vector3d())
             .sub(pipe.getAngularVelocity(target.carrier,new Vector3d()))
             .rotate(new org.joml.Quaterniond(jointFrame).conjugate());
-        pitchRows.add(String.format(Locale.ROOT,"%d,%d,%s,%s,%s,%.9f,%.9f",
-            age,substep-1,phase(),target.bogie.getUniqueId(),target.mount.pitchSuspensionBench,twist,relativeAngular.x));
+        var worldAxis = new Vector3d(1,0,0).rotate(jointFrame);
+        var axisA = new Vector3d(worldAxis).rotate(new org.joml.Quaterniond(upperPose.orientation()).conjugate());
+        var axisB = new Vector3d(worldAxis).rotate(new org.joml.Quaterniond(lowerPose.orientation()).conjugate());
+        double mobility = new Vector3d(axisA).mul(target.carrier.getMassTracker().getInverseInertiaTensor()).dot(axisA)
+            + new Vector3d(axisB).mul(target.bogie.getMassTracker().getInverseInertiaTensor()).dot(axisB);
+        var anchor = VehiclePhysics.world(target.carrier,VerticalSuspension.upper(target),upperPose);
+        var center = VehiclePhysics.world(target.carrier,target.carrier.getMassTracker().getCenterOfMass(),upperPose);
+        // Multiply by actual downward gravity magnitude to obtain carrier-only torque.
+        // This is not the native motor impulse or the full constrained load balance.
+        double gravityTorque = center.sub(anchor).cross(new Vector3d(0,-target.carrier.getMassTracker().getMass(),0)).dot(worldAxis);
+        int ready = (int)VehiclePhysics.cargoUnits((ServerLevel)system.getLevel()).stream()
+            .filter(u -> u.carrier == target.carrier && u.ready(system.getLevel().getGameTime())).count();
+        if (ready < 1 || !Double.isFinite(mobility) || mobility <= 0 || !Double.isFinite(gravityTorque))
+          throw new IllegalStateException("Invalid pitch torque diagnostics");
+        pitchRows.add(String.format(Locale.ROOT,"%d,%d,%s,%s,%s,%.9f,%.9f,%.9f,%.9f,%.9f,%.9f,%.9f",
+            age,substep-1,phase(),target.bogie.getUniqueId(),target.mount.pitchSuspensionBench,twist,relativeAngular.x,
+            mobility,gravityTorque,PitchSuspension.maxTorque(target.supports,ready),
+            PitchSuspension.recoveryStiffness(target.pitchRecoveryBlend,ready),
+            PitchSuspension.recoveryDamping(target.pitchRecoveryBlend,target.supports,ready)));
       }
       if (secondaryPresent && age >= 180) {
         var linearA = new Vector3d(); var angularA = new Vector3d();

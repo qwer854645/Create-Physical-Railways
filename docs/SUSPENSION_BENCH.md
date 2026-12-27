@@ -438,3 +438,9 @@ Recovery-28 客户端已在用户明确授权后完成：BENCH_UNLOAD_DONE recov
 - 恢复后最高车体线速度 .729857982 格/秒、角速度 .271424830 rad/s，较前轮 .763775147/.286079198 略降；第二架记录最大俯仰 2.39421547°。末段两端位移 .00862246964/.00733400120，相对本轮卸载前变化 -.00048834404/-.00056179132 格，残余高度变化仍存在。末段平均俯仰约 .01217744/.01217472°。
 
 原始归档 recovery28-suspension-lifecycle.csv、recovery28-suspension-reload-identities.csv、recovery28-suspension-reload-pitch.csv、recovery28-suspension-reload-dual.csv、recovery28-suspension-reload-substeps.csv、recovery28-summary.json，日志 recovery28-client.log。本轮是单次实验，不能把细小差异当成跨车辆统计结论；当前候选仍默认关闭且未获机械验收，不升级为正式参数。下一步应核对原生角马达有效惯量/力矩饱和及支点丢失后的力矩需求，先区分模型/接线与能力上限，再决定策略，避免只增大回正系数重复调参。
+
+## Torque-29：角向能力诊断准备
+
+核对已归档 Sable joints.rs：setConstraintMotor 直接调用 set_motor_position，并单独设置 motors[axis].max_force；Java MassData 可读取 getInverseInertiaTensor。旧记录缺少角向惯量和重力力臂，不能由触限位本身推断马达饱和。
+
+测试夹具 reload-pitch 新增 angularMobility（两体局部轴逆惯量二次型之和）、carrierGravityTorquePerGravity（车体重心相对上锚点的单位向下重力力矩，乘实际重力幅值得车体重力矩）、configuredMaxTorque、recoveryStiffness/recoveryDamping。前两项均为诊断估算：不包含其他约束消元或完整接触/下架负载平衡，不能视作原生马达冲量测量；通用 joint impulse 也不能替代马达冲量。新列只能在下一次测试产生，不补造历史数据。本轮保留生产参数，不启动客户端；下一步根据能力与需求对照决定是否改变恢复策略。
