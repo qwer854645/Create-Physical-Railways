@@ -1170,6 +1170,8 @@ if (project.hasProperty('suspensionValidation')) {
                     systemProperty 'physicalrailways.suspensionPitch', 'true'
                 if (project.hasProperty('suspensionReadinessProbe'))
                     systemProperty 'physicalrailways.suspensionReadinessProbe', 'true'
+                if (project.hasProperty('suspensionUnloadProbe'))
+                    systemProperty 'physicalrailways.suspensionUnloadProbe', 'true'
                 jvmArgument '-Xmx6G'
             }
         }

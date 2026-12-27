@@ -25,6 +25,7 @@ public final class SuspensionClientFixture {
   private static VehiclePhysics.Unit unit;
   private static boolean failed, done;
   private static int readinessHolds;
+  private static dev.ryanhcode.sable.sublevel.storage.serialization.SubLevelData unloadedSupport;
 
   @net.neoforged.bus.api.SubscribeEvent(priority = net.neoforged.bus.api.EventPriority.LOWEST)
   public static void readinessProbe(net.neoforged.neoforge.event.tick.LevelTickEvent.Pre event) {
@@ -73,7 +74,8 @@ public final class SuspensionClientFixture {
 
   @net.neoforged.bus.api.SubscribeEvent
   public static void postPhysics(dev.ryanhcode.sable.neoforge.event.ForgeSablePostPhysicsTickEvent event) {
-    if (failed || done || unit == null || age < 120) return;
+    if (failed || done || unit == null || age < 120
+        || second != null && second.bogie.isRemoved()) return;
     var system = event.getPhysicsSystem();
     if (system.getLevel() != unit.carrier.getLevel()) return;
     try {
@@ -397,6 +399,37 @@ public final class SuspensionClientFixture {
         if (expected == 2) second = restored.getLast();
       }
       if (age >= 400 && unit == null) throw new IllegalStateException("Saved suspension did not restore");
+    }
+    if (Boolean.getBoolean("physicalrailways.suspensionUnloadProbe") && unit != null) {
+      var container = dev.ryanhcode.sable.api.sublevel.SubLevelContainer.getContainer(level);
+      if (age == 180) {
+        unloadedSupport = dev.ryanhcode.sable.sublevel.storage.serialization.SubLevelSerializer
+            .toData(second.bogie,List.of());
+        container.removeSubLevel(second.bogie,
+            dev.ryanhcode.sable.sublevel.storage.SubLevelRemovalReason.UNLOADED);
+        org.slf4j.LoggerFactory.getLogger("SuspensionBench").info("BENCH_SUPPORT_UNLOADED uuid={}",unloadedSupport.uuid());
+      }
+      if (age == 190) {
+        if (container.getSubLevel(unloadedSupport.uuid()) != null
+            || !TrainFaults.blocked(level,unit.carrier.getUniqueId()))
+          throw new IllegalStateException("Actual support unload did not persist and hold consist");
+        dev.ryanhcode.sable.sublevel.storage.serialization.SubLevelSerializer.fullyLoad(level,unloadedSupport);
+      }
+      if (age > 190 && second.bogie.isRemoved()) {
+        var restored = VehiclePhysics.unit(level,unloadedSupport.uuid());
+        if (restored != null && !restored.bogie.isRemoved()) second = restored;
+      }
+      if (age == 400) {
+        if (second.bogie.isRemoved() || TrainFaults.blocked(level,unit.carrier.getUniqueId())
+            || !second.mount.pitchSuspensionBench)
+          throw new IllegalStateException("Support lifecycle did not recover before deadline");
+        org.slf4j.LoggerFactory.getLogger("SuspensionBench").info(
+            "BENCH_UNLOAD_DONE uuid={} recovered=true",second.bogie.getUniqueId());
+      }
+      if (second.bogie.isRemoved() || TrainFaults.blocked(level,unit.carrier.getUniqueId())) {
+        if (age % 20 == 0) Files.write(Path.of("suspension-lifecycle-progress.csv"),rows);
+        if (age < 400) return;
+      }
     }
     if (unit != null && age % 2 == 0) { sample(level); sampleIdentities(level); }
     if (second != null && age % 2 == 0) {

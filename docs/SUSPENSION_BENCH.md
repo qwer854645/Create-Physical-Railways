@@ -363,3 +363,17 @@ Readiness-24 已完成：BENCH_READINESS_DONE heldTicks=20 recovered=true mechan
 身份对齐的末段位移 .009110809/.007895798 格，与前次 Pitch-23 重进结果接近；逐端记录最高速度约 .000438/.000442 格/秒，全程 detached=false。原始数据备份 readiness24-suspension-reload-identities.csv、readiness24-suspension-reload-pitch.csv、readiness24-suspension-reload-dual.csv 与 readiness24-summary.json。完整离线 build/夹具编译通过。
 
 结论仍限于无动力、物理支承保留的就绪故障注入恢复。它不验证真正卸载/句柄丢失、机械掉架、有效牵引需求被中断或单支点角稳定。下一步应设计真实支承生命周期测试及连续竖曲线场景，不能用本钩子重复次数代替这些验收。
+
+## Unload-25：原生下架卸载与恢复候选
+
+采用既有 FaultServerTests 的原生入口：SubLevelSerializer.toData 保存第二架，removeSubLevel(...,UNLOADED) 真正移除该子空间及物理句柄；10 tick 后断言下架仍不在容器、整车 blocked，再 fullyLoad 原 UUID 数据。等待 VehiclePhysics 创建新的 Unit，并检查同车体、支承数、参数、俯仰标记和故障恢复。
+
+客户端测试只在独立 Pitch-23 存档执行，无实际动力需求；不把卸载当永久删除，也不重设悬挂零点。旧下架被移除期间跳过其读取/双端采样，保留生命周期日志；跳过的区段不能宣称角运动/峰值测量通过。第二架恢复必须在 tick=400 前完成，否则失败保存退出。
+
+本轮仅改测试源集和构建入口，不改生产恢复/悬挂规则；结果以 BENCH_UNLOAD_DONE 与 BENCH_RELOAD_DONE 为准，完整结果返回前不判定通过。真正的自然区块卸载、异步存储顺序、有动力保持和失去支承的连续机械运动仍是不同验收项。
+
+Unload-25 已完成：原生移除 UUID b6f5fb3e-7abe-469e-8bbc-884b644f57fa，10 tick 后的容器缺失/整车 blocked 断言通过，随后 BENCH_UNLOAD_DONE recovered=true、BENCH_RELOAD_DONE samples=184，自动保存退出。完整离线 build 与测试源集编译通过。
+
+按 UUID 对齐两端，安装座与 carrier 身份一致、记录中 detached=false、两端 pitchEnabled=true；正常双端采样阶段的 supports=2/参数一致断言通过。末段位移 .00863010288/.00734162632 格，相对 Readiness-24 分别变化 -.00048070612/-.00055417164 格；末段俯仰约 .01216827/.01217503°，记录最高逐端速度 .038800897/.037155996 格/秒。因此仅判定生命周期恢复完成，不宣称无扰动或零漂移。
+
+原始备份 unload25-suspension-reload-identities.csv、unload25-suspension-reload-pitch.csv、unload25-suspension-reload-dual.csv、unload25-suspension-reload-substeps.csv 与 unload25-summary.json。正确逐子步文件是 reload-substeps（538 条，tick=120..399，180..190 无采样）；普通 suspension-substeps.csv 是先前运行遗留，已从本次归档排除。卸载期间剩余支点和车体的连续运动仍未测量，需要下一轮补齐。
