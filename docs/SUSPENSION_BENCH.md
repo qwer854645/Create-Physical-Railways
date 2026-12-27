@@ -444,3 +444,7 @@ Recovery-28 客户端已在用户明确授权后完成：BENCH_UNLOAD_DONE recov
 核对已归档 Sable joints.rs：setConstraintMotor 直接调用 set_motor_position，并单独设置 motors[axis].max_force；Java MassData 可读取 getInverseInertiaTensor。旧记录缺少角向惯量和重力力臂，不能由触限位本身推断马达饱和。
 
 测试夹具 reload-pitch 新增 angularMobility（两体局部轴逆惯量二次型之和）、carrierGravityTorquePerGravity（车体重心相对上锚点的单位向下重力力矩，乘实际重力幅值得车体重力矩）、configuredMaxTorque、recoveryStiffness/recoveryDamping。前两项均为诊断估算：不包含其他约束消元或完整接触/下架负载平衡，不能视作原生马达冲量测量；通用 joint impulse 也不能替代马达冲量。新列只能在下一次测试产生，不补造历史数据。本轮保留生产参数，不启动客户端；下一步根据能力与需求对照决定是否改变恢复策略。
+
+离线历史力矩复核：eccentric15-suspension-joints.csv 最后记录车体 mass=47、重心相对前上锚点 comLocalZ=2.776595745，前后支点距离 6 格。按水平近似和基线向下重力幅值 11，前支点承担车体重力矩约 47*2.776595745*11=1435.5；若以后支点为唯一支承则约 1666.5。前支点估算需求高于当前应急总力矩 1000，预算相等的重力幅值约 7.66284。该数据来自历史同结构台架，不能冒充 Recovery-28 当次的姿态/惯量，也不包含下架与接触反力，但足以说明固定 1000 预算未按最坏静态力矩校准，单纯提高角刚度无法突破力矩上限。
+
+新诊断列 gravityMagnitudeAtTorqueBudget=配置最大力矩/abs(车体单位重力力矩)，便于下一次逐子步对照实际重力；零力臂时输出 Infinity，含义是此估算无重力俯仰需求，不代表无限承载。对于双支点状态，该列仍是逐支点假想力矩对照，不能解释为实际轮重/马达饱和。需要下一轮同场景数据再决定按设计力矩提高预算、采用其他临时支承策略，或明确允许受限点头；当前不自动随载荷加力，也不修改实验上限。

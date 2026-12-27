@@ -70,7 +70,7 @@ public final class SuspensionClientFixture {
   private static final List<String> jointRows = new ArrayList<>(List.of(
       "tick,substep,dt,phase,centered,mass,comLocalX,comLocalY,comLocalZ,angularX,angularY,angularZ,primaryDisplacement,secondaryDisplacement,primaryJointImpulseY,secondaryJointImpulseY,primaryAngularImpulseX,primaryAngularImpulseZ,secondaryAngularImpulseX,secondaryAngularImpulseZ"));
   private static final List<String> pitchRows = new ArrayList<>(List.of(
-      "tick,substep,phase,bogieId,pitchEnabled,relativePitchRadians,relativePitchRate,angularMobility,carrierGravityTorquePerGravity,configuredMaxTorque,recoveryStiffness,recoveryDamping"));
+      "tick,substep,phase,bogieId,pitchEnabled,relativePitchRadians,relativePitchRate,angularMobility,carrierGravityTorquePerGravity,configuredMaxTorque,recoveryStiffness,recoveryDamping,gravityMagnitudeAtTorqueBudget"));
   private static final List<String> lifecycleRows = new ArrayList<>(List.of(
       "tick,substep,secondaryPresent,blocked,primarySupports,primaryPivotValid,primaryDisplacement,carrierSpeed,carrierAngularSpeed,primaryDetached,pitchSupportDegraded,pitchRecoveryBlend"));
   private static int absentSubsteps;
@@ -144,11 +144,15 @@ public final class SuspensionClientFixture {
             .filter(u -> u.carrier == target.carrier && u.ready(system.getLevel().getGameTime())).count();
         if (ready < 1 || !Double.isFinite(mobility) || mobility <= 0 || !Double.isFinite(gravityTorque))
           throw new IllegalStateException("Invalid pitch torque diagnostics");
-        pitchRows.add(String.format(Locale.ROOT,"%d,%d,%s,%s,%s,%.9f,%.9f,%.9f,%.9f,%.9f,%.9f,%.9f",
+        double torqueBudget = PitchSuspension.maxTorque(target.supports,ready);
+        // Infinity at zero lever arm means gravity supplies no pitch torque in this estimate.
+        double gravityAtBudget = gravityTorque == 0 ? Double.POSITIVE_INFINITY
+            : torqueBudget / Math.abs(gravityTorque);
+        pitchRows.add(String.format(Locale.ROOT,"%d,%d,%s,%s,%s,%.9f,%.9f,%.9f,%.9f,%.9f,%.9f,%.9f,%.9f",
             age,substep-1,phase(),target.bogie.getUniqueId(),target.mount.pitchSuspensionBench,twist,relativeAngular.x,
-            mobility,gravityTorque,PitchSuspension.maxTorque(target.supports,ready),
+            mobility,gravityTorque,torqueBudget,
             PitchSuspension.recoveryStiffness(target.pitchRecoveryBlend,ready),
-            PitchSuspension.recoveryDamping(target.pitchRecoveryBlend,target.supports,ready)));
+            PitchSuspension.recoveryDamping(target.pitchRecoveryBlend,target.supports,ready),gravityAtBudget));
       }
       if (secondaryPresent && age >= 180) {
         var linearA = new Vector3d(); var angularA = new Vector3d();
