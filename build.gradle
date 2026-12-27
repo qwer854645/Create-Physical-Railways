@@ -1160,6 +1160,8 @@ if (project.hasProperty('suspensionValidation')) {
                     systemProperty 'physicalrailways.suspensionCentered', 'true'
                 if (project.hasProperty('suspensionDynamic'))
                     systemProperty 'physicalrailways.suspensionDynamic', 'true'
+                if (project.hasProperty('suspensionRigidControl'))
+                    systemProperty 'physicalrailways.suspensionRigidControl', 'true'
                 jvmArgument '-Xmx6G'
             }
         }

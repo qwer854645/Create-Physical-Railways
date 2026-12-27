@@ -196,8 +196,10 @@ public final class SuspensionClientFixture {
       if (second != null && age >= 180 && age % 2 == 0) {
         if (unit.carrier != second.carrier || unit.supports != 2 || second.supports != 2)
           throw new IllegalStateException("Dual bench lost shared carrier or support count");
-        if (!unit.mount.verticalSuspensionBench || !second.mount.verticalSuspensionBench)
-          throw new IllegalStateException("Dual bench contains a rigid support");
+        boolean expectedElastic = !Boolean.getBoolean("physicalrailways.suspensionRigidControl");
+        if (unit.mount.verticalSuspensionBench != expectedElastic
+            || second.mount.verticalSuspensionBench != expectedElastic)
+          throw new IllegalStateException("Dual bench support mode differs from trial selection");
         var pipe = SubLevelPhysicsSystem.get(level).getPipeline();
         dualRows.add(String.format(Locale.ROOT,"%d,%s,%.9f,%d,%.9f,%.9f,%.9f,%s",
             age,phase(),unit.carrier.getMassTracker().getMass(),unit.supports,
@@ -251,7 +253,7 @@ public final class SuspensionClientFixture {
     // Prepare both while server ticking is paused in this fixture callback.
     var targets = second == null ? List.of(unit) : List.of(unit, second);
     for (var target : targets) {
-      target.mount.verticalSuspensionBench=true;
+      target.mount.verticalSuspensionBench=!Boolean.getBoolean("physicalrailways.suspensionRigidControl");
       target.mount.suspensionProfile=unit.mount.suspensionProfile;
       target.mount.setChanged();
     }
