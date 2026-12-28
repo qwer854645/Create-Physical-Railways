@@ -491,3 +491,12 @@ Capacity-30 客户端经用户明确授权后完成：BENCH_UNLOAD_DONE recovere
 该继承假定同车体实验模式一致；多种参数混合、全部支点同时丢失、旧端已不可读等场景仍未验收。创建时对锚点/姿态已有偏差的约束修正也没有消除。下一次客户端应比较继承后的首子步参数、恢复线/角速度峰值与两端角度，不以接线检查替代物理验证。本轮不启动客户端，保留 Capacity-30 为对照基线。
 
 Handoff-31 离线验证完成：handoff31-build.log 显示 BUILD SUCCESSFUL（58s），SuspensionCheck、TrainRuntimeCheck 的 427 项接线检查及 compileSuspensionValidationJava 均通过，diff --check 通过。当前只有代码路径与离线检查证据，尚无本候选的客户端运动数据，不判定恢复冲击改善。
+
+Handoff-31 客户端在用户授权后完成：BENCH_UNLOAD_DONE recovered=true absentSubsteps=22 degradedAbsentSubsteps=20 recoveredNormalSubsteps=100、BENCH_RELOAD_DONE samples=184，自动保存退出，任务成功（57s）。tick=191 首条恢复后采样两端 acceleration stiffness 均约 552.915374、damping 均约 34.375678、力矩上限均为 1350，支持参数交接对齐；此采样不等于首次 native 关节创建瞬间测量。
+
+- 缺架车体最大线速度 .452950861 格/秒、角速度 .149753645 rad/s，与 Capacity-30 的 .453014558/.149753898 接近；原生缺架窗口首架最大点头 2.04289769°。全过程首架最大角 2.22931501°、第二架 2.16249249°，均未接近 ±5° 限位。
+- 恢复最高车体线速度 .888577466 格/秒、角速度 .313296467 rad/s，相对 Capacity-30 的 .914487764/.325787991 约下降 2.8%/3.8%。单次小幅差异不足以认定配置交接是冲击主因，也不判整体恢复稳定通过。
+- 末段两端位移 .00862246792/.00733400328，相对本次卸载前变化 -.00049592124/-.00056948136 格。卸载前位移 .00911838916/.00790348464 与前轮略不同，应保留初始条件差异，不作严格统计归因。
+- 首架关节持续有效、记录未脱轨，恢复末段应急参数退出断言通过。本次日志未匹配到上一轮 non-existent sub-level 移动包报错，不能由单次未复现判定网络问题已解决。
+
+归档 handoff31-suspension-lifecycle.csv、handoff31-suspension-reload-pitch.csv、handoff31-suspension-reload-identities.csv、handoff31-suspension-reload-dual.csv、handoff31-suspension-reload-substeps.csv、handoff31-summary.json 与 handoff31-client.log。下一步优先测量 fullyLoad 后、connectPivot 前恢复下架与当前安装座的锚点位置/角度偏差，并对齐首个 native 子步，区分几何约束修正与马达交接；不直接传送对齐来掩盖恢复问题。当前保留候选，默认关闭，尚未正式发布。
