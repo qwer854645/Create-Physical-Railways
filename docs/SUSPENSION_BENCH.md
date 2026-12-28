@@ -461,3 +461,13 @@ Torque-29 客户端在用户授权后完成：BENCH_UNLOAD_DONE recovered=true a
 - 末段两端位移 .00863009716/.00734163292，相对卸载前变化约 -.00048070/-.00055418 格，残余高度变化仍存在。
 
 归档 torque29-suspension-lifecycle.csv、torque29-suspension-reload-pitch.csv、torque29-suspension-reload-identities.csv、torque29-suspension-reload-dual.csv、torque29-suspension-reload-substeps.csv、torque29-summary.json 与 torque29-client.log。诊断目标完成，但机械稳定性未通过。下一步按固定设计力矩及期望平衡角共同选择预算/刚度候选，保留力矩有限、渐变恢复和常态零角刚度；不按实时货物质量无限提高能力，不把模型估算当验收。本轮不修改生产系数。
+
+## Capacity-30：按固定设计力矩换算临时角回正
+
+根据 Torque-29 选择新实验设计：整车应急角刚度 2000/弧度(2°)，物理角阻尼 3500，应急力矩上限 3000；按实际就绪支点分摊。两体关节 X 轴的逆惯量二次型相加得到 angularMobility，物理刚度/阻尼乘该值换算原生 AccelerationBased 系数。与垂向一样，惯量转换不改变固定物理预算，不随实时货物质量提高设计刚度或力矩。
+
+沿用 .1 秒渐入/.5 秒渐退，正常角刚度为 0、正常 acceleration damping=8/configuredSupports。阻尼在正常系数和应急物理阻尼转换结果之间渐变；力矩上限也从正常 1000/configuredSupports 渐变到应急 3000/readySupports，恢复后完全退出。沿用原参考角，不重建关节、不锁角、不保存临时状态。新恢复支点的 blend 从 0 开始，旧剩余支点渐退，不能据此假定瞬态预算总和严格等于单一共享值，最大总预算只在同步混合状态下按支点分摊成立；恢复瞬态必须检查。
+
+按已估车体重力矩 1435，忽略其他约束与动力时平衡角约 1.435°，低于 5°；这只是静态设计检查，不保证渐入阶段动态峰值、轮轨反力或恢复稳定性。测试模型覆盖不同角向惯量下物理设计不变、力矩余量、渐变恢复与正常参数；CSV 使用同一转换函数记录候选参数。下一次统一对比 Torque-29 的 5.05258°/.89985 格每秒峰值，同时检查恢复时预算分摊、运动及残余高度变化。本候选仍默认关闭，尚无客户端验收。
+
+Capacity-30 离线验证完成：capacity30-build.log 显示 BUILD SUCCESSFUL（1m5s），SuspensionCheck、TrainRuntimeCheck 的 426 项接线检查及 compileSuspensionValidationJava 均通过，diff --check 通过。代码复核确认原生调用与诊断采用相同的惯量换算及渐变预算函数。本候选尚未运行客户端，不以静态平衡角或构建成功宣称动态稳定性通过。

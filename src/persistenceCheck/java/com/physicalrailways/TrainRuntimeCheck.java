@@ -177,7 +177,7 @@ public final class TrainRuntimeCheck {
             && suspensionStepCalls.contains("PitchSuspension.recoveryDamping")
             && suspensionStepCalls.contains("PitchSuspension.recoveryStiffness")
             && suspensionStepCalls.contains("PitchSuspension.advanceRecovery")
-            && suspensionStepCalls.contains("PitchSuspension.maxTorque"),
+            && suspensionStepCalls.contains("PitchSuspension.recoveryMaxTorque"),
         "physics substeps update degraded pitch motor parameters and recovery");
     check(!suspensionStepCalls.contains("VehiclePhysics.connectPivot"),
         "degraded pitch response does not reconstruct a tilted pivot during physics");

@@ -144,20 +144,20 @@ public final class SuspensionClientFixture {
             .filter(u -> u.carrier == target.carrier && u.ready(system.getLevel().getGameTime())).count();
         if (ready < 1 || !Double.isFinite(mobility) || mobility <= 0 || !Double.isFinite(gravityTorque))
           throw new IllegalStateException("Invalid pitch torque diagnostics");
-        double torqueBudget = PitchSuspension.maxTorque(target.supports,ready);
+        double torqueBudget = PitchSuspension.recoveryMaxTorque(target.pitchRecoveryBlend,target.supports,ready);
         // Infinity at zero lever arm means gravity supplies no pitch torque in this estimate.
         double gravityAtBudget = gravityTorque == 0 ? Double.POSITIVE_INFINITY
             : torqueBudget / Math.abs(gravityTorque);
         // Rapier's angular motor uses 2*asin(imaginary error component), not twist.
         double motorError = 2 * Math.asin(Math.max(-1,Math.min(1,relative.x)));
         motorError = Math.atan2(Math.sin(motorError),Math.cos(motorError));
-        double stiffness = PitchSuspension.recoveryStiffness(target.pitchRecoveryBlend,ready);
+        double stiffness = PitchSuspension.recoveryStiffness(target.pitchRecoveryBlend,ready,mobility);
         double staticTorque = Math.min(torqueBudget,Math.abs(motorError) * stiffness / mobility);
         double limitTorque = Math.min(torqueBudget,PitchSuspension.LIMIT * stiffness / mobility);
         pitchRows.add(String.format(Locale.ROOT,"%d,%d,%s,%s,%s,%.9f,%.9f,%.9f,%.9f,%.9f,%.9f,%.9f,%.9f,%.9f,%.9f,%.9f",
             age,substep-1,phase(),target.bogie.getUniqueId(),target.mount.pitchSuspensionBench,twist,relativeAngular.x,
             mobility,gravityTorque,torqueBudget,
-            stiffness,PitchSuspension.recoveryDamping(target.pitchRecoveryBlend,target.supports,ready),
+            stiffness,PitchSuspension.recoveryDamping(target.pitchRecoveryBlend,target.supports,ready,mobility),
             gravityAtBudget,motorError,staticTorque,limitTorque));
       }
       if (secondaryPresent && age >= 180) {

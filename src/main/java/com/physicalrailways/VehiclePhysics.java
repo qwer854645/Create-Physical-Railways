@@ -579,12 +579,21 @@ public final class VehiclePhysics {
             unit.pitchSupportDegraded = PitchSuspension.degraded(unit.supports, ready);
             unit.pitchRecoveryBlend = PitchSuspension.advanceRecovery(
                 unit.pitchRecoveryBlend, unit.pitchSupportDegraded, dt);
+            var upperPose = pipe.readPose(unit.carrier, new Pose3d());
+            var lowerPose = pipe.readPose(unit.bogie, new Pose3d());
+            var worldAxis = new Vector3d(1, 0, 0).rotate(unit.mount.pivotReference)
+                .rotate(upperPose.orientation());
+            var axisA = new Vector3d(worldAxis).rotate(new Quaterniond(upperPose.orientation()).conjugate());
+            var axisB = new Vector3d(worldAxis).rotate(new Quaterniond(lowerPose.orientation()).conjugate());
+            double angularMobility = new Vector3d(axisA)
+                .mul(unit.carrier.getMassTracker().getInverseInertiaTensor()).dot(axisA)
+                + new Vector3d(axisB).mul(unit.bogie.getMassTracker().getInverseInertiaTensor()).dot(axisB);
             // The original joint reference remains the target. Ramp the bounded motor
             // rather than welding a tilted body or saving a new angular zero.
             unit.pivot.setMotor(ConstraintJointAxis.ANGULAR_X, 0,
-                PitchSuspension.recoveryStiffness(unit.pitchRecoveryBlend, ready),
-                PitchSuspension.recoveryDamping(unit.pitchRecoveryBlend, unit.supports, ready), true,
-                PitchSuspension.maxTorque(unit.supports, ready));
+                PitchSuspension.recoveryStiffness(unit.pitchRecoveryBlend, ready, angularMobility),
+                PitchSuspension.recoveryDamping(unit.pitchRecoveryBlend, unit.supports, ready, angularMobility), true,
+                PitchSuspension.recoveryMaxTorque(unit.pitchRecoveryBlend, unit.supports, ready));
           } else {
             unit.pitchSupportDegraded = false;
             unit.pitchRecoveryBlend = 0;

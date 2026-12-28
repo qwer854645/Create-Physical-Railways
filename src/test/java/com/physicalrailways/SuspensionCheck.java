@@ -23,7 +23,7 @@ public final class SuspensionCheck {
       for (int ready = 1; ready < configured; ready++) {
         if (!PitchSuspension.degraded(configured, ready)
             || Math.abs(PitchSuspension.damping(configured, ready) * ready - 80) > 1e-10
-            || Math.abs(PitchSuspension.maxTorque(configured, ready) * ready - 1000) > 1e-10)
+            || Math.abs(PitchSuspension.maxTorque(configured, ready) * ready - PitchSuspension.RECOVERY_TORQUE) > 1e-10)
           throw new AssertionError("missing-support pitch brake budget");
       }
       if (PitchSuspension.degraded(configured, configured)
@@ -36,16 +36,29 @@ public final class SuspensionCheck {
       for (int i = 0; i < 20; i++) blend = PitchSuspension.advanceRecovery(blend, true, dt);
       if (blend != 1) throw new AssertionError("pitch recovery never reaches full response");
       for (int ready = 1; ready <= 8; ready++) {
-        if (Math.abs(PitchSuspension.recoveryStiffness(blend, ready) * ready - 400) > 1e-10)
+        if (Math.abs(PitchSuspension.recoveryStiffness(blend, ready, .02) * ready / .02
+            * PitchSuspension.DESIGN_ANGLE - PitchSuspension.DESIGN_TORQUE) > 1e-8)
           throw new AssertionError("pitch recovery spring budget multiplies with supports");
       }
       for (int i = 0; i < 100; i++) blend = PitchSuspension.advanceRecovery(blend, false, dt);
-      if (blend != 0 || PitchSuspension.recoveryStiffness(blend, 2) != 0
-          || PitchSuspension.recoveryDamping(blend, 2, 2) != PitchSuspension.damping(2))
+      if (blend != 0 || PitchSuspension.recoveryStiffness(blend, 2, .02) != 0
+          || PitchSuspension.recoveryDamping(blend, 2, 2, .02) != PitchSuspension.damping(2)
+          || PitchSuspension.recoveryMaxTorque(blend, 2, 2) != PitchSuspension.maxTorque(2))
         throw new AssertionError("pitch recovery does not release normal articulation");
       double half = PitchSuspension.advanceRecovery(0, true, .05);
       if (half != .5 || PitchSuspension.advanceRecovery(half, false, .025) >= half)
         throw new AssertionError("pitch recovery switches discontinuously");
+    }
+    for (double mobility : new double[] {.005, .022706338, .1}) {
+      double stiffness = PitchSuspension.recoveryStiffness(1, 1, mobility);
+      double equilibrium = 1435 * mobility / stiffness;
+      if (Math.abs(equilibrium - 1435 / PitchSuspension.DESIGN_TORQUE
+          * PitchSuspension.DESIGN_ANGLE) > 1e-12 || equilibrium >= PitchSuspension.LIMIT)
+        throw new AssertionError("physical pitch design changes with effective inertia");
+      if (PitchSuspension.recoveryMaxTorque(1, 2, 1) < 2000
+          || PitchSuspension.recoveryMaxTorque(.5, 2, 1)
+              >= PitchSuspension.recoveryMaxTorque(1, 2, 1))
+        throw new AssertionError("pitch torque ramp lacks design headroom");
     }
     for (double upper : new double[] {20, 92, 236}) {
       double lower = 80;
