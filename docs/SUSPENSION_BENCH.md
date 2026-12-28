@@ -471,3 +471,13 @@ Torque-29 客户端在用户授权后完成：BENCH_UNLOAD_DONE recovered=true a
 按已估车体重力矩 1435，忽略其他约束与动力时平衡角约 1.435°，低于 5°；这只是静态设计检查，不保证渐入阶段动态峰值、轮轨反力或恢复稳定性。测试模型覆盖不同角向惯量下物理设计不变、力矩余量、渐变恢复与正常参数；CSV 使用同一转换函数记录候选参数。下一次统一对比 Torque-29 的 5.05258°/.89985 格每秒峰值，同时检查恢复时预算分摊、运动及残余高度变化。本候选仍默认关闭，尚无客户端验收。
 
 Capacity-30 离线验证完成：capacity30-build.log 显示 BUILD SUCCESSFUL（1m5s），SuspensionCheck、TrainRuntimeCheck 的 426 项接线检查及 compileSuspensionValidationJava 均通过，diff --check 通过。代码复核确认原生调用与诊断采用相同的惯量换算及渐变预算函数。本候选尚未运行客户端，不以静态平衡角或构建成功宣称动态稳定性通过。
+
+Capacity-30 客户端经用户明确授权后完成：BENCH_UNLOAD_DONE recovered=true absentSubsteps=22 degradedAbsentSubsteps=20 recoveredNormalSubsteps=100、BENCH_RELOAD_DONE samples=184，自动保存退出，任务成功（58s）。完整双架卸载前 blend=0，缺架 .25..1，恢复 .85..0，最终退出断言通过；首架关节持续有效，记录 detached=false。
+
+- 缺架阶段（旧 second 句柄 absent 的 22 子步，与基线相同窗口）车体最大线速度 .453014558 格/秒、角速度 .149753898 rad/s；相对 Torque-29 的 .899850055/.323228508 分别降低约 49.7%/53.7%。首架行程峰值 .018978981 格，低于 Recovery-28 的 .024810483。
+- 首架全过程相对俯仰峰值 2.20894585°，其中原生缺架 tick=180..189 峰值 2.04294611°；相对 Torque-29 全程 5.05258420° 明显降低，本次未接近 ±5° 限位。第二架恢复后最大相对俯仰 2.28459054°，两端仍需同时考察，不能只报首架。
+- 恢复阶段（tick>=191）车体最高线速度 .914487764 格/秒、角速度 .325787991 rad/s，比 Torque-29 的 .729897686/.271434963 分别上升约 25.3%/20.0%。更强应急支撑与重新接架存在恢复瞬态代价，本轮不判整体机械稳定通过，也不能归因于单一渐退参数而不进一步核对恢复位姿/关节建立时刻。
+- 首架应急力矩上限渐入 1125..3000，acceleration stiffness 325.24434..1300.97735，与设计/惯量换算一致。末段两端位移 .00863009588/.00734163440，相对卸载前变化 -.00048072064/-.00055415484 格，残余高度变化没有明显改善；末段平均俯仰约 .01217866/.01217569°。
+- 客户端日志在卸载/恢复期间有一次 Sable ERROR：Received a sub-level movement packet for a non-existent sub-level。生命周期完成断言通过不能代替网络同步验收；本轮没有定位该包的具体子空间/发送时刻，不宣称客户端同步无误。
+
+归档 capacity30-suspension-lifecycle.csv、capacity30-suspension-reload-pitch.csv、capacity30-suspension-reload-identities.csv、capacity30-suspension-reload-dual.csv、capacity30-suspension-reload-substeps.csv、capacity30-summary.json 与 capacity30-client.log。结论仅限当前平轨无动力单次实验：固定设计容量有效减少缺架点头，但恢复冲击增加。下一步优先研究恢复下架的保存位姿与当前安装座偏差、接架时刻和应急/正常力矩交接，避免继续增加回正能力掩盖恢复冲击。实验默认关闭，尚未正式发布。
