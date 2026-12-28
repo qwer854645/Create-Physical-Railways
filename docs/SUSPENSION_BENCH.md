@@ -452,3 +452,12 @@ Recovery-28 客户端已在用户明确授权后完成：BENCH_UNLOAD_DONE recov
 再次核对固定 Rapier revision 38e92f117590862481a53df6fc69a5d893e29186 的 motor_model.rs、generic_joint.rs 与 joint_constraint_builder.rs：默认 AccelerationBased；max_impulse=max_force*dt；角马达误差由 2*asin(clamped imaginary component) 计算，和一般 swing/twist 分解不完全相同。motor/limit/DOF 的 writeback 分开，不能从 DOF impulse 判定角马达饱和。
 
 因此 pitch CSV 再增加 motorErrorRadians、staticRestoringTorqueEstimate、staticTorqueAtLimitEstimate：按原生分量公式记录误差角；使用 acceleration stiffness*abs(error)/angularMobility，且截断到配置力矩上限，估算零相对速度下当前角与 ±5° 的静态回正能力。该静态估算不含 dt 离散瞬态、阻尼、其他约束联立或原生实际马达冲量，不能当实测扭矩；对于复杂多轴姿态，马达与日志局部坐标约定仍需独立核验。它将区分两项必要条件：预算够不够，以及限位前的弹性回正够不够；仅提高预算不能保证后者。本轮不调生产参数、不启动客户端。
+
+Torque-29 客户端在用户授权后完成：BENCH_UNLOAD_DONE recovered=true absentSubsteps=22 degradedAbsentSubsteps=20 recoveredNormalSubsteps=100、BENCH_RELOAD_DONE samples=184，自动保存退出，任务成功。按原生缺架窗口 tick=180..189 对齐首架诊断，共 20 条；tick=190 旧 second 引用仍移除但生产已恢复支点，另行保留，不混入单支点能力计算。
+
+- angularMobility 约 .022706338，单位重力车体力矩 130.367104401..130.568971011；按基线重力 11 对应约 1434.038..1436.259，大于配置上限 1000，预算相等的重力幅值约 7.65879..7.67065。这是本场景静态需求估算与配置预算的矛盾，不是原生马达实际饱和测量。
+- 渐入阶段 stiffness=100..400、damping=23..80；完整回正 17 条采样 stiffness=400，5° 处静态回正估算均被截断为 1000。未截断的 full-blend 5° 静态能力约 1537.3，仅略高于上述车体重力需求；因此即便只提高力矩上限，静态平衡也可能仍靠近角限位，不能宣称只改预算即可稳定。
+- 原生公式误差角与 swing/twist 在缺架窗口最大差约 8e-9 rad，本次平轨不支持“角度记录方式导致主要误判”。缺架俯仰峰值 5.05258420°、车体最大线速度 .899850055 格/秒、角速度 .323228508 rad/s；恢复最大线速度 .729897686、角速度 .271434963，基本复现 Recovery-28。首架关节持续有效，记录未脱轨。
+- 末段两端位移 .00863009716/.00734163292，相对卸载前变化约 -.00048070/-.00055418 格，残余高度变化仍存在。
+
+归档 torque29-suspension-lifecycle.csv、torque29-suspension-reload-pitch.csv、torque29-suspension-reload-identities.csv、torque29-suspension-reload-dual.csv、torque29-suspension-reload-substeps.csv、torque29-summary.json 与 torque29-client.log。诊断目标完成，但机械稳定性未通过。下一步按固定设计力矩及期望平衡角共同选择预算/刚度候选，保留力矩有限、渐变恢复和常态零角刚度；不按实时货物质量无限提高能力，不把模型估算当验收。本轮不修改生产系数。
