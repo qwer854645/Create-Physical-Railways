@@ -70,7 +70,7 @@ public final class SuspensionClientFixture {
   private static final List<String> jointRows = new ArrayList<>(List.of(
       "tick,substep,dt,phase,centered,mass,comLocalX,comLocalY,comLocalZ,angularX,angularY,angularZ,primaryDisplacement,secondaryDisplacement,primaryJointImpulseY,secondaryJointImpulseY,primaryAngularImpulseX,primaryAngularImpulseZ,secondaryAngularImpulseX,secondaryAngularImpulseZ"));
   private static final List<String> pitchRows = new ArrayList<>(List.of(
-      "tick,substep,phase,bogieId,pitchEnabled,relativePitchRadians,relativePitchRate,angularMobility,carrierGravityTorquePerGravity,configuredMaxTorque,recoveryStiffness,recoveryDamping,gravityMagnitudeAtTorqueBudget"));
+      "tick,substep,phase,bogieId,pitchEnabled,relativePitchRadians,relativePitchRate,angularMobility,carrierGravityTorquePerGravity,configuredMaxTorque,recoveryStiffness,recoveryDamping,gravityMagnitudeAtTorqueBudget,motorErrorRadians,staticRestoringTorqueEstimate,staticTorqueAtLimitEstimate"));
   private static final List<String> lifecycleRows = new ArrayList<>(List.of(
       "tick,substep,secondaryPresent,blocked,primarySupports,primaryPivotValid,primaryDisplacement,carrierSpeed,carrierAngularSpeed,primaryDetached,pitchSupportDegraded,pitchRecoveryBlend"));
   private static int absentSubsteps;
@@ -148,11 +148,17 @@ public final class SuspensionClientFixture {
         // Infinity at zero lever arm means gravity supplies no pitch torque in this estimate.
         double gravityAtBudget = gravityTorque == 0 ? Double.POSITIVE_INFINITY
             : torqueBudget / Math.abs(gravityTorque);
-        pitchRows.add(String.format(Locale.ROOT,"%d,%d,%s,%s,%s,%.9f,%.9f,%.9f,%.9f,%.9f,%.9f,%.9f,%.9f",
+        // Rapier's angular motor uses 2*asin(imaginary error component), not twist.
+        double motorError = 2 * Math.asin(Math.max(-1,Math.min(1,relative.x)));
+        motorError = Math.atan2(Math.sin(motorError),Math.cos(motorError));
+        double stiffness = PitchSuspension.recoveryStiffness(target.pitchRecoveryBlend,ready);
+        double staticTorque = Math.min(torqueBudget,Math.abs(motorError) * stiffness / mobility);
+        double limitTorque = Math.min(torqueBudget,PitchSuspension.LIMIT * stiffness / mobility);
+        pitchRows.add(String.format(Locale.ROOT,"%d,%d,%s,%s,%s,%.9f,%.9f,%.9f,%.9f,%.9f,%.9f,%.9f,%.9f,%.9f,%.9f,%.9f",
             age,substep-1,phase(),target.bogie.getUniqueId(),target.mount.pitchSuspensionBench,twist,relativeAngular.x,
             mobility,gravityTorque,torqueBudget,
-            PitchSuspension.recoveryStiffness(target.pitchRecoveryBlend,ready),
-            PitchSuspension.recoveryDamping(target.pitchRecoveryBlend,target.supports,ready),gravityAtBudget));
+            stiffness,PitchSuspension.recoveryDamping(target.pitchRecoveryBlend,target.supports,ready),
+            gravityAtBudget,motorError,staticTorque,limitTorque));
       }
       if (secondaryPresent && age >= 180) {
         var linearA = new Vector3d(); var angularA = new Vector3d();

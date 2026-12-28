@@ -448,3 +448,7 @@ Recovery-28 客户端已在用户明确授权后完成：BENCH_UNLOAD_DONE recov
 离线历史力矩复核：eccentric15-suspension-joints.csv 最后记录车体 mass=47、重心相对前上锚点 comLocalZ=2.776595745，前后支点距离 6 格。按水平近似和基线向下重力幅值 11，前支点承担车体重力矩约 47*2.776595745*11=1435.5；若以后支点为唯一支承则约 1666.5。前支点估算需求高于当前应急总力矩 1000，预算相等的重力幅值约 7.66284。该数据来自历史同结构台架，不能冒充 Recovery-28 当次的姿态/惯量，也不包含下架与接触反力，但足以说明固定 1000 预算未按最坏静态力矩校准，单纯提高角刚度无法突破力矩上限。
 
 新诊断列 gravityMagnitudeAtTorqueBudget=配置最大力矩/abs(车体单位重力力矩)，便于下一次逐子步对照实际重力；零力臂时输出 Infinity，含义是此估算无重力俯仰需求，不代表无限承载。对于双支点状态，该列仍是逐支点假想力矩对照，不能解释为实际轮重/马达饱和。需要下一轮同场景数据再决定按设计力矩提高预算、采用其他临时支承策略，或明确允许受限点头；当前不自动随载荷加力，也不修改实验上限。
+
+再次核对固定 Rapier revision 38e92f117590862481a53df6fc69a5d893e29186 的 motor_model.rs、generic_joint.rs 与 joint_constraint_builder.rs：默认 AccelerationBased；max_impulse=max_force*dt；角马达误差由 2*asin(clamped imaginary component) 计算，和一般 swing/twist 分解不完全相同。motor/limit/DOF 的 writeback 分开，不能从 DOF impulse 判定角马达饱和。
+
+因此 pitch CSV 再增加 motorErrorRadians、staticRestoringTorqueEstimate、staticTorqueAtLimitEstimate：按原生分量公式记录误差角；使用 acceleration stiffness*abs(error)/angularMobility，且截断到配置力矩上限，估算零相对速度下当前角与 ±5° 的静态回正能力。该静态估算不含 dt 离散瞬态、阻尼、其他约束联立或原生实际马达冲量，不能当实测扭矩；对于复杂多轴姿态，马达与日志局部坐标约定仍需独立核验。它将区分两项必要条件：预算够不够，以及限位前的弹性回正够不够；仅提高预算不能保证后者。本轮不调生产参数、不启动客户端。
