@@ -500,3 +500,11 @@ Handoff-31 客户端在用户授权后完成：BENCH_UNLOAD_DONE recovered=true 
 - 首架关节持续有效、记录未脱轨，恢复末段应急参数退出断言通过。本次日志未匹配到上一轮 non-existent sub-level 移动包报错，不能由单次未复现判定网络问题已解决。
 
 归档 handoff31-suspension-lifecycle.csv、handoff31-suspension-reload-pitch.csv、handoff31-suspension-reload-identities.csv、handoff31-suspension-reload-dual.csv、handoff31-suspension-reload-substeps.csv、handoff31-summary.json 与 handoff31-client.log。下一步优先测量 fullyLoad 后、connectPivot 前恢复下架与当前安装座的锚点位置/角度偏差，并对齐首个 native 子步，区分几何约束修正与马达交接；不直接传送对齐来掩盖恢复问题。当前保留候选，默认关闭，尚未正式发布。
+
+## Geometry-32：建关节前几何诊断
+
+connectPivot 在参考角确定后、addConstraint 前新增 BENCH_PRE_CONNECT，仅垂向实验且开发参数 physicalrailways.suspensionUnloadProbe=true 时采样。记录 gameTime、bogie UUID、配置 supports、继承 blend、关节参考坐标中的锚点差 gapX/Y/Z、垂向超行程量、原生公式俯仰误差及超角行程量、两体线速度。它也会记录启动恢复与后续重建，必须用 UUID/gameTime 和 BENCH_SUPPORT_UNLOADED 区分，不能把所有建关节记录都当作显式 fullyLoad 事件。
+
+gapX/Z 对应硬锁方向初始误差，gapY 应与保存的压缩/伸展行程比较，非零压缩本身不代表错误。该记录来自 pipeline 的建关节前位姿，不是序列化文件坐标或原生冲量，不能直接归因全部恢复冲击。保持现有力矩、保存位姿、参考角和关节建立时序，不传送、不纠正数据；本轮仅准备诊断，尚无 Geometry-32 客户端结果。
+
+Geometry-32 离线 build/测试源集编译通过（geometry32-build.log，55s），SuspensionCheck、427 项 TrainRuntimeCheck 与 diff --check 通过；未启动客户端，几何偏差结论待实际日志。

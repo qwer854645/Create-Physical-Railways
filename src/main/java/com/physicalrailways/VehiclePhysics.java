@@ -525,6 +525,27 @@ public final class VehiclePhysics {
       u.mount.pivotReferenceKnown = true;
       u.mount.setChanged();
     }
+    if (u.mount.verticalSuspensionBench
+        && Boolean.getBoolean("physicalrailways.suspensionUnloadProbe")) {
+      var carrierPose = pipe.readPose(u.carrier, new Pose3d());
+      var bogiePose = pipe.readPose(u.bogie, new Pose3d());
+      var frame = new Quaterniond(carrierPose.orientation()).mul(u.mount.pivotReference);
+      var gap = world(u.bogie, lower, bogiePose).sub(world(u.carrier, upper, carrierPose))
+          .rotate(new Quaterniond(frame).conjugate());
+      var relative = new Quaterniond(frame).conjugate().mul(bogiePose.orientation());
+      double pitch = 2 * Math.asin(Math.max(-1, Math.min(1, relative.x)));
+      pitch = Math.atan2(Math.sin(pitch), Math.cos(pitch));
+      var profile = u.mount.suspensionProfile;
+      double verticalExcess = Math.max(0,
+          Math.max(gap.y - profile.compression(), -profile.extension() - gap.y));
+      org.slf4j.LoggerFactory.getLogger("SuspensionBench").info(
+          "BENCH_PRE_CONNECT gameTime={} bogie={} supports={} recoveryBlend={} gapX={} gapY={} gapZ={} verticalLimitExcess={} pitchRadians={} angularLimitExcess={} carrierSpeed={} bogieSpeed={}",
+          u.carrier.getLevel().getGameTime(), u.bogie.getUniqueId(), u.supports,
+          u.pitchRecoveryBlend, gap.x, gap.y, gap.z, verticalExcess, pitch,
+          Math.max(0, Math.abs(pitch) - PitchSuspension.LIMIT),
+          pipe.getLinearVelocity(u.carrier, new Vector3d()).length(),
+          pipe.getLinearVelocity(u.bogie, new Vector3d()).length());
+    }
     u.pivot =
         pipe.addConstraint(
             u.carrier,
