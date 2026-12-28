@@ -284,6 +284,19 @@ public final class VehiclePhysics {
     if (unit == null || unit.carrier != carrier || unit.mount != mount) {
       if (unit != null) unit.close();
       unit = new Unit(mount, carrier, bogie);
+      if (mount.verticalSuspensionBench && mount.pitchSuspensionBench) {
+        int livePeers = 0;
+        for (var peer : units.values()) {
+          if (peer.carrier != carrier || peer.bogie == bogie || !peer.ready(level.getGameTime())
+              || !peer.mount.verticalSuspensionBench || !peer.mount.pitchSuspensionBench) continue;
+          livePeers++;
+          unit.supports = Math.max(unit.supports, peer.supports);
+          unit.pitchRecoveryBlend = Math.max(unit.pitchRecoveryBlend, peer.pitchRecoveryBlend);
+        }
+        // Configure the restored joint before it reaches the solver, even while fault-held.
+        // Runtime recovery is inherited only from live peers, never persisted as a new zero.
+        unit.supports = Math.max(unit.supports, livePeers + 1);
+      }
       try {
         connectPivot(unit);
       } catch (RuntimeException error) {

@@ -481,3 +481,13 @@ Capacity-30 客户端经用户明确授权后完成：BENCH_UNLOAD_DONE recovere
 - 客户端日志在卸载/恢复期间有一次 Sable ERROR：Received a sub-level movement packet for a non-existent sub-level。生命周期完成断言通过不能代替网络同步验收；本轮没有定位该包的具体子空间/发送时刻，不宣称客户端同步无误。
 
 归档 capacity30-suspension-lifecycle.csv、capacity30-suspension-reload-pitch.csv、capacity30-suspension-reload-identities.csv、capacity30-suspension-reload-dual.csv、capacity30-suspension-reload-substeps.csv、capacity30-summary.json 与 capacity30-client.log。结论仅限当前平轨无动力单次实验：固定设计容量有效减少缺架点头，但恢复冲击增加。下一步优先研究恢复下架的保存位姿与当前安装座偏差、接架时刻和应急/正常力矩交接，避免继续增加回正能力掩盖恢复冲击。实验默认关闭，尚未正式发布。
+
+## Handoff-31：恢复支点创建前的配置交接候选
+
+代码检查发现 initialize 新 Unit 默认 supports=1、pitchRecoveryBlend=0，并立即 connectPivot；故障保持期间 update 跳过常规支点计数更新，因此恢复支点可能先以单支点预算建立关节，而旧端仍是双支点配置/应急渐退。这是已确认的代码路径差异，但尚不能认定为 Capacity-30 恢复冲击的唯一或主要原因。
+
+仅在垂向及俯仰实验都开启时，新 Unit 创建后、connectPivot 前，从同车体且 ready 的同实验支点继承最大配置 supports 和最大恢复 blend；supports 至少为当前匹配存活同伴数+1。旧端和新端随后在每物理子步使用当前就绪数分摊同一恢复预算，并渐退。没有存活同伴的普通保存重进不凭空恢复应急强度；不持久化 blend、不改参考角、不传送下架、不重建旧端关节。关节创建瞬间仍由 connectPivot 设置普通角马达，随后首次 suspension 子步应用继承 blend 的马达参数；此改动不宣称修改了 native 事件顺序。
+
+该继承假定同车体实验模式一致；多种参数混合、全部支点同时丢失、旧端已不可读等场景仍未验收。创建时对锚点/姿态已有偏差的约束修正也没有消除。下一次客户端应比较继承后的首子步参数、恢复线/角速度峰值与两端角度，不以接线检查替代物理验证。本轮不启动客户端，保留 Capacity-30 为对照基线。
+
+Handoff-31 离线验证完成：handoff31-build.log 显示 BUILD SUCCESSFUL（58s），SuspensionCheck、TrainRuntimeCheck 的 427 项接线检查及 compileSuspensionValidationJava 均通过，diff --check 通过。当前只有代码路径与离线检查证据，尚无本候选的客户端运动数据，不判定恢复冲击改善。

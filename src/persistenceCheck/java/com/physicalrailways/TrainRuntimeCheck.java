@@ -181,6 +181,9 @@ public final class TrainRuntimeCheck {
         "physics substeps update degraded pitch motor parameters and recovery");
     check(!suspensionStepCalls.contains("VehiclePhysics.connectPivot"),
         "degraded pitch response does not reconstruct a tilted pivot during physics");
+    check(readsField(method("VehiclePhysics", "initialize"), "pitchRecoveryBlend")
+            && readsField(method("VehiclePhysics", "initialize"), "supports"),
+        "restored experimental support inherits live peer recovery and support configuration");
     var poseWorld = code("VehiclePhysics").methods.stream()
         .filter(m -> m.name.equals("world") && m.desc.contains("Pose3d;"))
         .findFirst().orElseThrow();
